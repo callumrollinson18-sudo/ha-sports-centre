@@ -1,4 +1,4 @@
-/* Sports Centre v0.3.2 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.0.0 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -71,6 +71,7 @@
         const local=JSON.parse(localStorage.getItem(this._storage));
         if(Array.isArray(local))this._favourites=new Set(local);
       }catch{}
+      this._sections();
       this._teamSignature=null;
       this._tv.checked=!!config.tv_mode;
       this._shell.classList.toggle("tv",this._tv.checked);
@@ -99,7 +100,7 @@
         this._featureIndex++;
         this._feature(this._filtered());
       },Math.max(5,Number(this._config.featured_seconds)||15)*1000);
-      this._timer = setInterval(()=> {this._sideIndex++; this._renderSidebar();}, Math.max(6, Number(this._config.rotation_seconds)||12)*1000);
+      this._timer = setInterval(()=> {if(this._hidden.has("scoreboard"))return;this._sideIndex++; this._renderSidebar();}, Math.max(6, Number(this._config.rotation_seconds)||12)*1000);
       this._clockTimer = setInterval(()=>this._updateClock(),1000);
       this._updateClock();
     }
@@ -180,6 +181,20 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 .badge-text{display:grid;place-items:center;flex:none;width:26px;height:26px;background:#dce9f6;color:#162c45;clip-path:polygon(0 0,100% 0,94% 74%,50% 100%,6% 74%);font:800 9px/1 Arial,sans-serif;padding-bottom:3px}
 .hero-team .badge-text{width:clamp(52px,6vw,76px);height:clamp(52px,6vw,76px);font-size:17px}
 @media(max-width:520px){.team .badge-text{width:21px;height:21px;font-size:8px}}
+.sections{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 10px;background:#101c2c;font-size:12px}
+.sections button{padding:7px 10px}.sections [aria-expanded=false]{color:var(--muted);border-style:dashed}
+.hide-scoreboard .sidebar,.hide-events .events,.hide-fixtures .matchlist,.hide-fixtures .paging{display:none}
+.hide-scoreboard .layout{grid-template-columns:minmax(0,1fr)}.hide-fixtures{min-height:0}.hide-fixtures .main{align-self:start}
+.indicator,.dismissal{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:11px;font-weight:850;line-height:1.4}
+.dismissal:before{content:"";width:.85em;height:1.25em;border-radius:2px;background:#ff4353;border:1px solid #ff939d}
+.indicator{padding:1px 5px;border-radius:4px;background:#f6ce75;color:#192132}
+.PP{background:#65e7bd}.PK{background:#ff9799}.EN{background:#b8cafc}
+.situation{grid-column:1/-1;display:flex;justify-content:center;gap:12px;color:var(--muted);font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.hero .situation{margin-top:8px}.pp-clock{color:var(--accent)}
+.tv :is(.indicator,.dismissal,.situation){font-size:16px}
+.team:has(.indicator),.team:has(.dismissal){flex-wrap:wrap;row-gap:3px}
+.team:has(.indicator) span,.team:has(.dismissal) span{max-width:100%}
+@media(max-width:520px){.sections{padding:0 8px 8px}.sections button{flex:1;padding:7px 3px}.match:has(.situation) .status{white-space:normal}}
 </style>
 <section class="shell">
   <div class="header"><div><h2 class="brand"></h2><div class="strap"></div></div>
@@ -192,12 +207,13 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     <details><summary>★ Favourites</summary><div class="choices"></div></details>
     <label class="tv-button"><input type="checkbox" class="tv-mode">TV mode</label>
   </div>
+  <nav class="sections" aria-label="Dashboard sections"></nav>
   <div class="banner" role="status" aria-live="polite"></div>
   <div class="layout">
-    <div class="main"><div class="main-head"><strong>Match centre</strong><span class="meta"></span></div><div class="hero"></div><div class="matchlist"></div><div class="paging"></div></div>
-    <aside class="sidebar"><div class="side-head"><div><strong></strong><div class="side-sub"></div></div><button class="nav side-next" aria-label="Next competition">›</button></div><div class="side-list"></div><div class="side-progress"></div></aside>
+    <div class="main"><div class="main-head"><strong>Match centre</strong><span class="meta"></span></div><div class="hero"></div><div id="fixtures" class="matchlist"></div><div class="paging"></div></div>
+    <aside id="scoreboard" class="sidebar"><div class="side-head"><div><strong></strong><div class="side-sub"></div></div><button class="nav side-next" aria-label="Next competition">›</button></div><div class="side-list"></div><div class="side-progress"></div></aside>
   </div>
-  <section class="events"><div class="event-head"><strong>Latest match events</strong><span class="meta">Live feed</span></div><div class="event-list"></div></section>
+  <section id="events" class="events"><div class="event-head"><strong>Latest match events</strong><span class="meta">Live feed</span></div><div class="event-list"></div></section>
   <div class="notice"></div>
   <div class="ticker"><span class="ticker-label">LATEST</span><div class="ticker-window"><div class="ticker-track"></div></div></div>
 </section>`;
@@ -224,7 +240,56 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       });
       this._updateClock();
     }
-    _updateClock(){if(this._clock)this._clock.textContent=timeText(new Date().toISOString());}
+    _sections(){
+      const key="sports-centre:sections:"+JSON.stringify([this._config.title,this._config.entities]);
+      let hidden=[];
+      try{hidden=JSON.parse(localStorage.getItem(key))||[];}catch{}
+      this._hidden=new Set(Array.isArray(hidden)?hidden:[]);
+      const bar=this.shadowRoot.querySelector(".sections");
+      bar.replaceChildren();
+      for(const [id,label] of [["fixtures","Fixtures"],["scoreboard","Scoreboard"],["events","Events"]]){
+        const button=make("button","nav");
+        const sync=()=>{
+          const open=!this._hidden.has(id);
+          button.textContent=label+(open?" ▾":" ▸");
+          button.setAttribute("aria-expanded",String(open));
+          button.setAttribute("aria-controls",id);
+          this._shell.classList.toggle("hide-"+id,!open);
+        };
+        button.onclick=()=>{
+          if(this._hidden.has(id))this._hidden.delete(id);
+          else this._hidden.add(id);
+          try{localStorage.setItem(key,JSON.stringify([...this._hidden]));}catch{}
+          sync();
+          this._render();
+        };
+        sync();
+        bar.append(button);
+      }
+    }
+    _updateClock(){
+      if(this._clock)this._clock.textContent=timeText(new Date().toISOString());
+      this.shadowRoot.querySelectorAll(".pp-clock").forEach(el=>this._tickPowerPlay(el));
+    }
+    _tickPowerPlay(el){
+      const elapsed=Math.max(0,Math.floor((Date.now()-Number(el.dataset.start))/1000));
+      const remaining=Number(el.dataset.seconds)-Math.min(20,elapsed);
+      el.textContent=remaining>0?"PP "+Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0"):"";
+    }
+    _situation(parent,m){
+      if(m.state!=="live" || m.sport!=="nhl" || (!m.strength&&!m.pp_seconds))return;
+      const line=make("div","situation");
+      if(m.strength)line.append(make("span","",m.strength));
+      if(m.pp_seconds){
+        const timer=make("span","pp-clock");
+        timer.dataset.seconds=m.pp_seconds;
+        timer.dataset.start=m.pp_running && m.observed ? dateOf(m.observed) : Infinity;
+        this._tickPowerPlay(timer);
+        line.append(timer);
+      }
+      parent.append(line);
+    }
+
     _sync(){
       if(!this._built||!this._hass)return;
       const states=Object.values(this._hass.states).filter(s=>s.attributes?.sports_centre===true && (!this._config.entities || this._config.entities.includes(s.entity_id)));
@@ -233,7 +298,8 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._signature=signature; this._hasRendered=true;
       this._sources=states.map(s=>s.attributes);
       const previous=new Map(this._matches.map(m=>[m.id,m]));
-      this._matches=this._sources.flatMap(s=>s.matches||[]);
+      this._matches=this._sources.flatMap(s=>(s.matches||[]).map(m=>
+        m.sport==="nhl"?{...m,observed:s.updated,pp_running:m.pp_running&&!s.stale}:m));
       this._flashIds=new Set(this._matches.filter(m=>{const old=previous.get(m.id);return old && m.state==="live" && old.state==="live" && scores(old).join(":")!==scores(m).join(":");}).map(m=>m.id));
       this._events=this._sources.flatMap(s=>s.events||[]).sort((a,b)=>dateOf(b.observed)-dateOf(a.observed));
       this._news=this._sources.flatMap(s=>s.headlines||[]);
@@ -390,6 +456,21 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       name.title=label;
       if(this._favourites.has(label))name.prepend(make("b","star","★"));
       el.append(name);
+      if(team?.red_cards>0){
+        const cards=make("b","dismissal",team.red_cards>1?"×"+team.red_cards:"");
+        cards.title=team.red_cards+(team.red_cards===1?" red card":" red cards");
+        cards.setAttribute("role","img");
+        cards.setAttribute("aria-label",cards.title);
+        el.append(cards);
+      }
+      const labels={PP:"Power play",PK:"Penalty kill",DP:"Delayed penalty",EN:"Empty net"};
+      for(const code of team?.indicators||[]){
+        if(!Object.hasOwn(labels,code))continue;
+        const tag=make("b","indicator "+code,code);
+        tag.title=labels[code];
+        tag.setAttribute("aria-label",tag.title);
+        el.append(tag);
+      }
       return el;
     }
     _render(){
@@ -419,7 +500,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       const score=scores(m);mid.append(make("div","hero-score",m.state==="scheduled"?timeText(m.start):score.join(" – ")),make("div","hero-status",m.state==="scheduled"?dateText(m.start):this._matchTime(m)));
       game.classList.toggle("changed",this._featuredId!==m.id);
       this._featuredId=m.id;
-      game.append(this._team(m.home,"hero-team"),mid,this._team(m.away,"hero-team"));this._hero.append(top,game);
+      game.append(this._team(m.home,"hero-team"),mid,this._team(m.away,"hero-team"));this._hero.append(top,game);this._situation(this._hero,m);
     }
     _renderMain(games){
       const count=Math.max(4,Math.min(30,Number(this._config.page_size)||10)); const pages=Math.max(1,Math.ceil(games.length/count));
@@ -430,7 +511,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
         if(group!==previous){this._rows.append(this._leagueLabel(m,group,"group"));previous=group;}
         const row=make("button","match"+(this._flashIds.has(m.id)?" flash":"")), result=make("span","score",scores(m).join("–"));
         const status=make("span","status "+m.state,this._matchTime(m));status.title=m.status||"";
-        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._rows.append(this._pinButton(row,m));
+        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._situation(row,m);this._rows.append(this._pinButton(row,m));
       }
       if(!games.length)this._rows.append(make("div","empty",this._live.checked?"No live games. Turn off Live only to see all fixtures.":"Waiting for fixtures."));
       const prev=make("button","nav","‹");prev.disabled=this._mainPage===0;prev.setAttribute("aria-label","Previous matches");prev.addEventListener("click",()=>{this._mainPage--;this._renderMain(games);});
@@ -438,6 +519,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._paging.append(prev,make("span","","Page "+(this._mainPage+1)+" of "+pages),next);
     }
     _renderSidebar(){
+      if(this._hidden.has("scoreboard"))return;
       if(!this._built||!this._hasRendered)return;
       const all=this._filtered();const liveLeagues=new Set(all.filter(m=>m.state==="live").map(m=>m.league)); 
       const leagues=[...new Set(all.map(m=>m.league))].sort((a,b)=>Number(liveLeagues.has(b))-Number(liveLeagues.has(a)));
@@ -452,7 +534,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       if(!panels.length){this._sideTitle.textContent="Scoreboard";this._sideSub.textContent="No fixtures";return;}
       const index=this._sideIndex%panels.length,p=panels[index];
       this._sideTitle.replaceChildren(this._leagueLabel(p.games[0],this._names[p.league]||p.league,"league"));this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
-      for(const m of p.games){const row=make("button","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._sideList.append(this._pinButton(row,m));}
+      for(const m of p.games){const row=make("button","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._situation(row,m);this._sideList.append(this._pinButton(row,m));}
       for(let i=0;i<Math.min(panels.length,28);i++)this._sideProgress.append(make("span",i===index?"active":""));
     }
     _renderEvents(){

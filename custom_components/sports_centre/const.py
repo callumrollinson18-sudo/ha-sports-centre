@@ -1,5 +1,5 @@
 DOMAIN = "sports_centre"
-VERSION = "0.3.2"
+VERSION = "1.0.0"
 FOOTBALL = {
     "eng.1": "Premier League",
     "eng.2": "Championship",

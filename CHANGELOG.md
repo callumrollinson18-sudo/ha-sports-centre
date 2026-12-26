@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0
+- Add football dismissal counts and NHL situation labels, strength and power-play timers across all three match views.
+- Allow fixtures, rotating league scoreboard and events to collapse independently. Remember selections locally.
+- Poll live NHL scores approximately every 15 seconds.
+
 ## 0.3.2
 - Cache team and competition badges in Home Assistant across devices and restarts.
 - Refresh after 30 days, retry failures after one day, retain working artwork on errors and prune after 90 unused days.

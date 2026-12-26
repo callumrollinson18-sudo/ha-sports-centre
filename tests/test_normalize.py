@@ -67,6 +67,53 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(m["home"]["name"],"Toronto Maple Leafs")
         self.assertEqual(m["events"][0]["team"],"Toronto Maple Leafs")
 
+    def test_dismissals(self):
+        event = football_event()
+        game = event["competitions"][0]
+        def card(side, player, label):
+            return {"type": {"text": label}, "team": {"id": side},
+                    "athletesInvolved": [{"id": player}]}
+        game["details"] = [card("1", "a", "Red Card"), card("1", "a", "Red Card"),
+                           card("1", "b", "Second Yellow Card"), card("2", "c", "Yellow Card")]
+        game["competitors"][1]["statistics"] = [{"name": "redCards", "displayValue": "1"}]
+        match = mod.espn_matches({"events": [event]}, "eng.1")[0]
+        self.assertEqual(match["home"]["red_cards"], 2)
+        self.assertEqual(match["away"]["red_cards"], 1)
+        self.assertEqual([e["kind"] for e in match["events"]], ["RED CARD", "RED CARD", "YELLOW CARD"])
+        previous = {match["id"]: match}
+        del game["details"]
+        self.assertEqual(mod.espn_matches({"events": [event]}, "eng.1", previous)[0]["home"]["red_cards"], 2)
+        game["details"] = []
+        self.assertEqual(mod.espn_matches({"events": [event]}, "eng.1", previous)[0]["home"]["red_cards"], 0)
+        game["status"]["type"]["state"] = "post"
+        self.assertNotIn("red_cards", mod.espn_matches({"events": [event]}, "eng.1")[0]["home"])
+
+    def test_nhl_situations(self):
+        game = {"id": 1, "gameState": "LIVE", "homeTeam": {"abbrev": "TOR"},
+                "awayTeam": {"abbrev": "BOS"}, "clock": {"running": True},
+                "situation": {"homeTeam": {"strength": 5, "situationDescriptions": ["PP"]},
+                              "awayTeam": {"strength": 3}, "timeRemaining": "01:24"}}
+        def current():
+            return mod.nhl_matches({"games": [game]})[0]
+        m = current()
+        self.assertEqual((m["strength"], m["pp_seconds"], m["pp_running"]), ("5v3", 84, True))
+        self.assertEqual(m["away"]["indicators"], ["PK"])
+        game["clock"]["running"] = False
+        self.assertFalse(current()["pp_running"])
+        game["situation"] = {"homeTeam": {"strength": 6, "situationDescriptions": ["EN"]},
+                             "awayTeam": {"strength": 5, "situationDescriptions": ["Delayed Penalty"]}}
+        m = current()
+        self.assertEqual(m["home"]["indicators"], ["EN"])
+        self.assertEqual(m["away"]["indicators"], ["DP"])
+        self.assertNotIn("pp_seconds", m)
+        game["situation"] = {k: {"strength": 4} for k in ("homeTeam","awayTeam")}
+        self.assertEqual(current()["strength"], "4v4")
+        game["clock"]["inIntermission"] = True
+        self.assertNotIn("strength", current())
+        game["clock"] = {}
+        game["gameState"] = "OFF"
+        self.assertNotIn("strength", current())
+
     def test_empty(self):
         self.assertEqual(mod.espn_matches({"events":[]}, "eng.1"),[])
         self.assertEqual(mod.nhl_matches({"games":[]}),[])

@@ -46,7 +46,7 @@ def espn_team(comp):
         "score": score(comp.get("score")),
     }
 
-def espn_matches(payload, league):
+def espn_matches(payload, league, previous=None):
     competitions = payload.get("leagues") or []
     logos = (competitions[0].get("logos") or []) if competitions else []
     league_logo = next((item["href"] for item in logos if isinstance(item, dict) and item.get("href")), "")
@@ -71,13 +71,15 @@ def espn_matches(payload, league):
             home["score"] = away["score"] = None
         match_id = "espn:" + league + ":" + str(event.get("id", game.get("id", "")))
         events = []
+        dismissals = {"home": set(), "away": set()}
         for detail in game.get("details") or []:
             if not isinstance(detail, dict):
                 continue
             kind = detail.get("type") or {}
-            label = kind.get("text", "")
-            lower = label.lower()
-            if detail.get("redCard") or "red card" in lower:
+            label = kind.get("text") or kind.get("name") or ""
+            lower = (label or "").lower().replace("-", " ")
+            if (detail.get("redCard") or detail.get("secondYellowCard")
+                    or any(term in lower for term in ("red card", "second yellow", "2nd yellow"))):
                 kind_name = "RED CARD"
             elif detail.get("scoringPlay") or "goal" in lower:
                 if "miss" in lower or "disallow" in lower:
@@ -91,9 +93,28 @@ def espn_matches(payload, league):
             people = detail.get("athletesInvolved") or []
             player = (people[0].get("fullName") or people[0].get("displayName") or "") if people and isinstance(people[0], dict) else ""
             team_id = str((detail.get("team") or {}).get("id", ""))
-            team = next((espn_team(c)["name"] for c in sides.values() if str((c.get("team") or {}).get("id", "")) == team_id and team_id), "")
+            side = next((side for side in dismissals if team_id and
+                         str((sides[side].get("team") or {}).get("id", "")) == team_id), None)
+            team = {"home": home, "away": away}[side]["name"] if side else ""
+            if kind_name == "RED CARD" and side:
+                athlete = people[0] if people and isinstance(people[0], dict) else {}
+                ident = str(athlete.get("id") or player or detail.get("id") or clock)
+                if ident in dismissals[side]:
+                    continue
+                dismissals[side].add(ident)
             key = ":".join(map(str, [match_id, detail.get("id") or kind.get("id") or kind_name, clock, team, player]))
             events.append({"id": key, "kind": kind_name, "clock": clock, "player": player, "team": team, "match_id": match_id})
+        if state == "live":
+            for side, team in (("home", home), ("away", away)):
+                counts = [len(dismissals[side])]
+                for stat in sides[side].get("statistics") or []:
+                    if isinstance(stat, dict) and stat.get("name") == "redCards":
+                        counts.append(score(stat.get("value", stat.get("displayValue"))) or 0)
+                # An omitted detail list is not a correction. Explicit snapshots can clear cards.
+                if game.get("details") is None and len(counts) == 1:
+                    old = (previous or {}).get(match_id, {})
+                    counts.append(old.get(side, {}).get("red_cards", 0))
+                team["red_cards"] = max(counts)
         matches.append({
             "id": match_id, "league": league, "sport": "football",
             "league_logo": league_logo,
@@ -114,6 +135,48 @@ def nhl_team(team):
         "logo": team.get("logo", ""),
         "score": score(team.get("score")),
     }
+
+def nhl_situation(game, home, away):
+    """Read explicit situation labels. Skater numbers alone cannot identify a penalty."""
+    situation = game.get("situation")
+    clock = game.get("clock") or {}
+    if not isinstance(situation, dict) or clock.get("inIntermission"):
+        return {}
+    labels = {"PP": "PP", "POWERPLAY": "PP", "PK": "PK", "PENALTYKILL": "PK",
+              "EN": "EN", "EMPTYNET": "EN", "DP": "DP", "DELAYEDPENALTY": "DP",
+              "DELAYEDPEN": "DP"}
+    strengths = []
+    for side, team in (("homeTeam", home), ("awayTeam", away)):
+        info = situation.get(side)
+        if not isinstance(info, dict):
+            info = {}
+        strengths.append(score(info.get("strength")))
+        descriptions = info.get("situationDescriptions") or []
+        if isinstance(descriptions, str):
+            descriptions = [descriptions]
+        team["indicators"] = []
+        for label in descriptions if isinstance(descriptions, list) else []:
+            tag = labels.get("".join(c for c in str(label).upper() if c.isalpha()))
+            if tag and tag not in team["indicators"]:
+                team["indicators"].append(tag)
+    result = {}
+    if all(n in range(3, 7) for n in strengths):
+        result["strength"] = f"{strengths[0]}v{strengths[1]}"
+    for attacking, defending in ((home, away), (away, home)):
+        if "PP" in attacking["indicators"] and "PK" not in defending["indicators"]:
+            defending["indicators"].append("PK")
+        if "PK" in defending["indicators"] and "PP" not in attacking["indicators"]:
+            attacking["indicators"].append("PP")
+    if any("PP" in team["indicators"] for team in (home, away)):
+        seconds = score(situation.get("secondsRemaining"))
+        if seconds is None:
+            parts = str(situation.get("timeRemaining", "")).split(":")
+            if len(parts) == 2 and all(p.isdecimal() and len(p) <= 2 for p in parts) and int(parts[1]) < 60:
+                seconds = 60 * int(parts[0]) + int(parts[1])
+        if seconds is not None and 0 < seconds <= 1200:
+            result.update(pp_seconds=seconds, pp_running=clock.get("running") is True)
+    return result
+
 
 def nhl_matches(payload):
     matches = []
@@ -152,6 +215,7 @@ def nhl_matches(payload):
             key = f"{match_id}:{goal.get('eventId') or (str(goal.get('homeScore')) + ':' + str(goal.get('awayScore')) + ':' + when + ':' + player)}"
             events.append({"id": key, "kind": "GOAL", "clock": when, "player": player, "team": team, "detail": assists, "match_id": match_id})
         matches.append({
+            **(nhl_situation(game, home, away) if state == "live" and kind != "SO" else {}),
             "id": match_id, "league": "nhl", "sport": "nhl", "start": game.get("startTimeUTC") or "",
             "state": state, "clock": clock.get("timeRemaining", ""), "status": status or code,
             "home": home, "away": away, "events": events,

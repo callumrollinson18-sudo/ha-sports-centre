@@ -110,6 +110,47 @@ with sync_playwright() as engine:
     }""", digest)
     page.wait_for_function("""() => [...card.shadowRoot.querySelectorAll('img')]
         .filter(i=>i.naturalWidth===32).length===9""", timeout=3000)
+    page.set_viewport_size({"width": 375, "height": 850})
+    page.evaluate("""() => {
+      window.indicators=(revision,running=true)=>{
+        const hockey=revision>1;
+        const league=hockey?"nhl":"eng.1";
+        const match={id:league,league,state:"live",sport:hockey?"nhl":"football",
+          home:{name:"Toronto",score:1},away:{name:"Boston",score:2}};
+        if(!hockey)match.home.red_cards=2;
+        else if(revision<4){
+          Object.assign(match,{strength:"5v4",pp_running:running,pp_seconds:84});
+          match.home.indicators=["PP"];
+          match.away.indicators=["PK","EN"];
+        }
+        card.hass={states:{ind:{entity_id:"ind",last_updated:revision,
+          attributes:{sports_centre:true,competition:league,matches:[match],updated:new Date().toISOString()}}}};
+      };
+      indicators(1);
+    }""")
+    assert page.locator(".dismissal").count() == 3
+    assert page.locator(".dismissal").first.get_attribute("aria-label") == "2 red cards"
+    page.locator("[data-filter=all]").click()
+    page.evaluate("indicators(2)")
+    for tag in ("PP", "PK", "EN"):
+        assert page.locator("." + tag).count() == 3
+    page.clock.fast_forward(3100)
+    assert page.locator(".pp-clock").all_text_contents() == ["PP 1:21"] * 3
+    page.evaluate("indicators(3,false)")
+    page.clock.fast_forward(3100)
+    assert page.locator(".pp-clock").all_text_contents() == ["PP 1:24"] * 3
+    for section in ("scoreboard", "events", "fixtures"):
+        page.locator(f'[aria-controls="{section}"]').click()
+        assert not page.locator("#"+section).is_visible()
+    page.evaluate("card.setConfig({}); indicators(4)")
+    page.clock.fast_forward(16000)
+    assert page.evaluate("card._sideIndex") == 0
+    assert page.locator(".hero").is_visible()
+    for section in ("scoreboard", "events", "fixtures"):
+        assert not page.locator("#"+section).is_visible()
+        page.locator(f'[aria-controls="{section}"]').click()
+        assert page.locator("#"+section).is_visible()
+    assert not page.locator(".indicator,.dismissal,.situation").count()
     assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

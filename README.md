@@ -2,7 +2,7 @@
 
 A personal live sports dashboard with competition-wide football and NHL scores, rotating scoreboard, scrolling headlines, and match events. No separate server or paid API key needed.
 
-**Version 0.3.2 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 1.0.0.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -22,7 +22,15 @@ A personal live sports dashboard with competition-wide football and NHL scores, 
 
 ## Updating from earlier versions
 
-In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Choose the default branch (main) for v0.3.2 if no release is listed. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Select v1.0.0. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+
+## Live indicators and sections
+
+Use **Fixtures**, **Scoreboard** or **Events** to collapse and reopen sections. The featured game stays visible. Hiding the rotating league scoreboard pauses its rotation and frees the full width for the match centre. Choices are saved in this browser for cards with the same title and entity list.
+
+- Football shows a red card beside the team and a count for multiple dismissals. Direct reds and explicit second yellows count during live play. A complete updated event list can correct the count.
+- NHL shows PP (power play), PK (penalty kill), EN (empty net) and DP (delayed penalty) when supplied. Strength is home versus away. Skater counts alone never trigger a penalty label.
+- The PP timer uses the NHL situation clock. It estimates elapsed time for up to 20 seconds after a running-clock report, pauses on a stopped clock and resynchronises on updates. Indicators depend on feed coverage and may lag live play.
 
 ## Matchday controls
 
@@ -96,8 +104,8 @@ rotation_seconds: 12
 
 - Football: Premier League, Championship, League One, League Two, National League, FA Cup, Carabao Cup, Champions League and Europa League.
 - NHL: live scores and next available schedule if current scoreboard is empty.
-- Live competitions poll approximately once per minute; imminent kickoffs every minute; quieter competitions and headlines every 10 minutes. Failed feeds back off and retain last known data in memory.
-- England/London display timezone, recent events and score change highlights. Events vary with upstream coverage; NHL penalties and full play-by-play are not implemented.
+- Live NHL scores poll about every 15 seconds and football about once per minute; imminent kickoffs every minute; quieter competitions and headlines every 10 minutes. Failed feeds back off and retain last known data in memory.
+- England/London display timezone, recent events and score change highlights. Events vary with upstream coverage; NHL indicators use the scoreboard situation, without individual penalty histories or full play-by-play.
 - Right-hand scoreboard auto-rotates through leagues and pages. Main list prioritises live games and today's fixtures/results.
 - BBC Football and ESPN NHL headlines; feeds attributed in the ticker.
 

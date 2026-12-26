@@ -21,7 +21,7 @@ def public_match(match):
 
 class SportsCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=30), always_update=False)
+        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=15 if "nhl" in entry.data.get(CONF_LEAGUES, LEAGUES) else 30), always_update=False)
         self.entry = entry
         self.badges = hass.data[DOMAIN]["badges"]
         self.badge_task = None
@@ -61,7 +61,7 @@ class SportsCoordinator(DataUpdateCoordinator):
         payload = await self._get(url, scoreboard=True)
         if "events" not in payload:
             raise ValueError("Missing ESPN events")
-        return espn_matches(payload, key)
+        return espn_matches(payload, key, self.previous.get(key))
 
     async def _nhl(self):
         payload = await self._get(f"{NHL}/score/now")
@@ -157,12 +157,16 @@ class SportsCoordinator(DataUpdateCoordinator):
                 live = sum(m["state"] == "live" for m in games)
                 now = datetime.now(timezone.utc)
                 imminent = any(m["state"] == "scheduled" and (start := parse_time(m["start"])) and -timedelta(minutes=15) <= start - now <= timedelta(minutes=15) for m in games)
+                stamp = now.isoformat()
                 events = self._events(key, games, stamp)
                 self.cache[key] = {
                     "matches": [public_match(m) for m in games],
                     "events": events, "live": live, "updated": stamp, "stale": False, "error": "",
                 }
-                delay = 45 if live else 60 if imminent else 600
+                delay = 60 if imminent else 600
+                if live:
+                    # Allow for HA rounding the next scheduled poll to whole seconds.
+                    delay = 14 if key == "nhl" else 45
             self.next_due[key] = monotonic() + delay
         except Exception as exc:
             old = self.cache.get(key, {})
