@@ -2,7 +2,7 @@
 
 A personal live sports dashboard with competition-wide football and NHL scores, rotating scoreboard, scrolling headlines, and match events. No separate server or paid API key needed.
 
-**Version 0.3.0 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 0.3.1 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -20,9 +20,9 @@ A personal live sports dashboard with competition-wide football and NHL scores, 
 3. Add this GitHub repository to HACS as an Integration and download. If HACS asks to replace the old files, confirm after backing up. If HACS refuses because files already exist, rename only `custom_components/sports_centre` to a backup directory **outside** custom_components, then download via HACS. Do not delete your config entry.
 4. Restart Home Assistant and hard refresh your browser (Ctrl+F5). Your existing dashboard YAML and integration settings remain unchanged. The old JS file in /config/www is no longer used; you can remove it once the migration is working.
 
-## Updating from 0.2.0
+## Updating from 0.2.0 or 0.3.0
 
-In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Choose the default branch (main) for v0.3.0 if no release is listed. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Choose the default branch (main) for v0.3.1 if no release is listed. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
 
 ## Matchday controls
 
@@ -43,6 +43,16 @@ favourites:
 ```
 
 Use the exact displayed team names. The existing `rotation_seconds` still controls the side scoreboard independently.
+
+## Club badges
+
+The card tries the supplied badge, alternate artwork and ESPN’s soccer image by numeric team ID. If none loads, a shield shows the club abbreviation. To use your own images, place them in Home Assistant’s `/config/www/badges/` folder and add this optional setting alongside `page_size`. Match the displayed names exactly. Overrides take priority and can also use HTTPS URLs.
+
+```yaml
+badge_overrides:
+  Tamworth: /local/badges/tamworth.png
+  Kidderminster: /local/badges/kidderminster.png
+```
 
 ## Dashboard
 

@@ -21,12 +21,26 @@ def localized(value):
         return value.get("default", "")
     return as_text(value)
 
+def espn_badges(team):
+    """Prefer feed artwork, then try ESPN's standard soccer badge by team ID."""
+    links = [team.get("logo")]
+    logos = team.get("logos")
+    if isinstance(logos, list):
+        links.extend(item.get("href") for item in logos if isinstance(item, dict))
+    ident = str(team.get("id", ""))
+    if ident.isascii() and ident.isdecimal():
+        links.append(f"https://a.espncdn.com/i/teamlogos/soccer/500/{ident}.png")
+    return list(dict.fromkeys(url for url in links if isinstance(url, str) and url.startswith("https://")))
+
+
 def espn_team(comp):
     t = comp.get("team") or {}
+    badges = espn_badges(t)
     return {
         "name": t.get("shortDisplayName") or t.get("displayName") or t.get("name") or "TBD",
         "short": t.get("abbreviation") or t.get("shortDisplayName") or "TBD",
-        "logo": t.get("logo", ""),
+        "logo": badges[0] if badges else "",
+        "alternate_logos": badges[1:],
         "color": t.get("color") or "",
         "score": score(comp.get("score")),
     }

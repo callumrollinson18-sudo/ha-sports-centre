@@ -1,4 +1,4 @@
-/* Sports Centre v0.3.0 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v0.3.1 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -176,6 +176,9 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 @media(max-width:520px){.controls{gap:6px;padding:8px;font-size:12px}.controls select{width:100%;flex-basis:100%}.tv-button{margin-left:auto}.team{gap:4px}.team img{width:21px;height:21px}.hero{padding:10px}.hero-top{font-size:11px}.match{padding:8px 5px}.hero-score{font-size:28px}.group{font-size:10px}}
 @media(prefers-reduced-motion:no-preference){.goal,.hero-game.changed{animation:arrive .36s ease-out}@keyframes arrive{from{opacity:.25;transform:translateY(6px)}}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.badge-text{display:grid;place-items:center;flex:none;width:26px;height:26px;background:#dce9f6;color:#162c45;clip-path:polygon(0 0,100% 0,94% 74%,50% 100%,6% 74%);font:800 9px/1 Arial,sans-serif;padding-bottom:3px}
+.hero-team .badge-text{width:clamp(52px,6vw,76px);height:clamp(52px,6vw,76px);font-size:17px}
+@media(max-width:520px){.team .badge-text{width:21px;height:21px;font-size:8px}}
 </style>
 <section class="shell">
   <div class="header"><div><h2 class="brand"></h2><div class="strap"></div></div>
@@ -360,7 +363,34 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       if(m.state==="final")return "FT";
       return m.status||"—";
     }
-    _team(team,cls,hero=false){const el=make("div",cls); if(isWebURL(team?.logo)){const img=make("img"); img.src=team.logo;img.alt="";img.loading="lazy";img.addEventListener("error",()=>img.remove());el.append(img);}const name=make("span","",team?.name||"TBD");name.title=team?.name||"";if(this._favourites.has(team?.name))name.prepend(make("b","star","★"));el.append(name);return el;}
+    _team(team,cls){
+      const el=make("div",cls);
+      const label=team?.name||"TBD";
+      const override=this._config.badge_overrides?.[label];
+      const alternatives=Array.isArray(team?.alternate_logos)?team.alternate_logos:[];
+      const local=typeof override==="string" && override.startsWith("/local/")?override:null;
+      const urls=[...new Set([local||override,team?.logo,...alternatives].filter(url=>isWebURL(url)||(local&&url===local)))];
+      const initials=String(team?.short||label).slice(0,3).toUpperCase();
+      const fallback=make("i","badge-text",initials);
+      fallback.setAttribute("aria-hidden","true");
+      el.append(fallback);
+      if(urls.length){
+        const img=make("img");
+        img.alt="";
+        img.loading="lazy";
+        img.onerror=()=>{
+          if(urls.length)img.src=urls.shift();
+          else img.replaceWith(fallback);
+        };
+        img.src=urls.shift();
+        fallback.replaceWith(img);
+      }
+      const name=make("span","",label);
+      name.title=label;
+      if(this._favourites.has(label))name.prepend(make("b","star","★"));
+      el.append(name);
+      return el;
+    }
     _render(){
       if(!this._hasRendered)return;
       const games=this._filtered();const live=games.filter(m=>m.state==="live").length;
@@ -388,7 +418,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       const score=scores(m);mid.append(make("div","hero-score",m.state==="scheduled"?timeText(m.start):score.join(" – ")),make("div","hero-status",m.state==="scheduled"?dateText(m.start):this._matchTime(m)));
       game.classList.toggle("changed",this._featuredId!==m.id);
       this._featuredId=m.id;
-      game.append(this._team(m.home,"hero-team",true),mid,this._team(m.away,"hero-team",true));this._hero.append(top,game);
+      game.append(this._team(m.home,"hero-team"),mid,this._team(m.away,"hero-team"));this._hero.append(top,game);
     }
     _renderMain(games){
       const count=Math.max(4,Math.min(30,Number(this._config.page_size)||10)); const pages=Math.max(1,Math.ceil(games.length/count));

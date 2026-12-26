@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1
+- Try alternate football badges and support optional card overrides. Show a club abbreviation when artwork is unavailable (issue #1).
+
 ## 0.3.0
 - Added browser favourites, rotating featured games, pinning, competition and live filters.
 - Added queued goal banners and temporary match highlights with pin priority.

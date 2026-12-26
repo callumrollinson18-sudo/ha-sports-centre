@@ -69,6 +69,33 @@ with sync_playwright() as engine:
         assert page.locator(".shell,.hero,.match").evaluate_all(
             "nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)"
         ), width
+    # Model a broken feed URL and a missing URL across all three score displays.
+    page.route("**/badge.svg", lambda route: route.fulfill(
+        content_type="image/svg+xml",
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>'))
+    page.evaluate("""() => {
+        card.setConfig({});
+        window.badges = (revision,alternates) => {
+            const match = {id:"fixture",league:"eng.5",sport:"football",state:"live",
+                home:{name:"Tamworth",short:"TAM",logo:"https://images.test/broken.png",
+                      alternate_logos:alternates,score:0},
+                away:{name:"Kidderminster",short:"KID",score:0}};
+            card.hass={states:{league:{entity_id:"league",last_updated:revision,
+                attributes:{sports_centre:true,competition:"eng.5",matches:[match]}}}};
+        };
+        badges(1,["https://images.test/badge.svg"]);
+    }""")
+    page.locator("[data-filter=football]").click()
+    for area in (".hero-team", ".team", ".side-name"):
+        page.locator(area + " img[src$='badge.svg']").wait_for(timeout=3000)
+        assert page.locator(area + " .badge-text").inner_text() == "KID"
+    page.evaluate("badges(2,[])")
+    page.wait_for_function("""() => card.shadowRoot.querySelectorAll('.badge-text').length===6""",
+                           timeout=3000)
+    page.evaluate("""card.setConfig({badge_overrides:{
+        Tamworth:"/local/tam/badge.svg",Kidderminster:"/local/kid/badge.svg"}})""")
+    page.wait_for_function("""() => [...card.shadowRoot.querySelectorAll('img')]
+        .filter(i=>i.naturalWidth===24 && i.src.includes('/local/')).length===6""", timeout=3000)
     assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

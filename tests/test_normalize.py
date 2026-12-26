@@ -19,6 +19,17 @@ def football_event(name="STATUS_IN_PROGRESS", state="in"):
     }]}
 
 class TestNormalize(unittest.TestCase):
+    def test_badge_candidates(self):
+        primary = "https://example.org/crest.png"
+        alternate = "https://example.org/alternate.png"
+        team = {"id": "123", "logo": primary, "logos": [
+            None, {"href": primary}, {"href": "http://example.org/badge"}, {"href": alternate}
+        ]}
+        cdn = "https://a.espncdn.com/i/teamlogos/soccer/500/123.png"
+        self.assertEqual(mod.espn_badges(team), [primary, alternate, cdn])
+        self.assertEqual(mod.espn_team({"team": {"id": 123}})["logo"], cdn)
+        self.assertEqual(mod.espn_badges({"id": "../bad", "logos": None}), [])
+
     def test_football_branding(self):
         event = football_event()
         event["competitions"][0]["competitors"][0]["team"]["color"] = "ff7700"
