@@ -27,10 +27,14 @@ def espn_team(comp):
         "name": t.get("shortDisplayName") or t.get("displayName") or t.get("name") or "TBD",
         "short": t.get("abbreviation") or t.get("shortDisplayName") or "TBD",
         "logo": t.get("logo", ""),
+        "color": t.get("color") or "",
         "score": score(comp.get("score")),
     }
 
 def espn_matches(payload, league):
+    competitions = payload.get("leagues") or []
+    logos = (competitions[0].get("logos") or []) if competitions else []
+    league_logo = next((item["href"] for item in logos if isinstance(item, dict) and item.get("href")), "")
     matches = []
     for event in payload.get("events", []):
         comps = event.get("competitions") or []
@@ -77,6 +81,7 @@ def espn_matches(payload, league):
             events.append({"id": key, "kind": kind_name, "clock": clock, "player": player, "team": team, "match_id": match_id})
         matches.append({
             "id": match_id, "league": league, "sport": "football",
+            "league_logo": league_logo,
             "start": event.get("date") or game.get("date") or "",
             "state": state,
             "clock": status.get("displayClock", ""),

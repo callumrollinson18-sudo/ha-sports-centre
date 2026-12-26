@@ -2,7 +2,7 @@
 
 A personal live sports dashboard with competition-wide football and NHL scores, rotating scoreboard, scrolling headlines, and match events. No separate server or paid API key needed.
 
-**Version 0.2.0 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The ESPN fix has been syntax checked, but must still be verified on a real Home Assistant instance.
+**Version 0.3.0 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -19,6 +19,30 @@ A personal live sports dashboard with competition-wide football and NHL scores, 
 2. Remove the old **dashboard resource** at Settings > Dashboards > three-dot menu > Resources: `/local/sports-centre-card.js?v=1` (or the matching old /local URL). Do not remove the Sports Centre integration or dashboard.
 3. Add this GitHub repository to HACS as an Integration and download. If HACS asks to replace the old files, confirm after backing up. If HACS refuses because files already exist, rename only `custom_components/sports_centre` to a backup directory **outside** custom_components, then download via HACS. Do not delete your config entry.
 4. Restart Home Assistant and hard refresh your browser (Ctrl+F5). Your existing dashboard YAML and integration settings remain unchanged. The old JS file in /config/www is no longer used; you can remove it once the migration is working.
+
+## Updating from 0.2.0
+
+In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Choose the default branch (main) for v0.3.0 if no release is listed. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+
+## Matchday controls
+
+- Open **★ Favourites** and tick teams from the current fixtures. Choices persist in this browser for cards with the same title, entities and defaults. Browser selections override YAML defaults. Live favourites take priority and rotate among themselves. Otherwise all live games rotate every 15 seconds. Without live games the first sorted fixture is featured.
+- Tap a match in either scoreboard to pin it, even before kick-off. Tap it again or use **Unpin**. Changing sport, competition or **Live only** clears the pin and pending alerts.
+- Score increases in the selected games trigger a seven-second goal banner and temporarily feature the match unless pinned. Alerts are local to the open dashboard and follow the feed refresh interval. Initial scores and repeated scorelines are silent. Corrections, missed updates and shootouts can affect detection.
+- Select **TV mode** for larger text. Use the fullscreen button on supported devices. Colours and logos depend on feed coverage. Reduced motion follows the device setting.
+
+Optional card settings (at the same indentation as `page_size`) include
+
+```yaml
+featured_seconds: 15
+goal_alerts: true
+tv_mode: false
+favourites:
+  - Hull
+  - Liverpool
+```
+
+Use the exact displayed team names. The existing `rotation_seconds` still controls the side scoreboard independently.
 
 ## Dashboard
 
@@ -71,3 +95,5 @@ The bundled card is served without secrets; no tokens, credentials or personal d
 [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/callumrollinson18-sudo/ha-sports-centre/issues)
 
 Tests: `python -m unittest discover -s tests`; JS syntax: `node --check custom_components/sports_centre/www/sports-centre-card.js`. The tests use synthetic feed fixtures and do not require a running Home Assistant instance.
+
+Optional frontend regression checks with Python Playwright and Chromium installed run via `python tests/card_smoke.py`.

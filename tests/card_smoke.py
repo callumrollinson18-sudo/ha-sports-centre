@@ -1,0 +1,74 @@
+"""Optional browser checks with Playwright and system Chromium, no live feeds."""
+from pathlib import Path
+from shutil import which
+from playwright.sync_api import sync_playwright
+
+card = Path(__file__).parents[1] / "custom_components/sports_centre/www/sports-centre-card.js"
+with sync_playwright() as engine:
+    browser = engine.chromium.launch(executable_path=which("chromium"))
+    page = browser.new_page(viewport={"width": 375, "height": 850})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<body></body>"))
+    page.goto("http://dashboard.test")
+    page.clock.install()
+    page.add_script_tag(path=str(card))
+    page.evaluate("""() => {
+        window.card = document.createElement("sports-centre-card");
+        document.body.append(card);
+        card.setConfig({});
+        let revision = 0;
+        window.update = (a,b) => {
+            const team = (name,score) => ({name,short:name.slice(0,3),score,color:"0044bb"});
+            const match = (league,name,score,state="live") => ({
+                id:name,league,state,sport:league==="nhl"?"nhl":"football",
+                start:"2026-12-26T15:00Z",home:team(name,score),away:team("Visitors",0)
+            });
+            const sensor = (league,matches) => ({
+                entity_id:league,last_updated:++revision,
+                attributes:{sports_centre:true,competition:league,competition_name:league,matches}
+            });
+            card.hass={states:{
+                football:sensor("eng.1",[match("eng.1","Everton",a),match("eng.1","Hull",b),
+                    match("eng.1","Spurs",null,"scheduled")]),
+                ice:sensor("nhl",[match("nhl","Bruins",0)])
+            }};
+        };
+        update(1,0);
+    }""")
+    hero = page.locator(".hero")
+    banner = page.locator(".banner")
+    assert "Everton" in hero.inner_text() and not banner.inner_text()
+    page.clock.fast_forward(15100)
+    assert "Hull" in hero.inner_text()
+    page.locator("summary").click()
+    page.locator(".choices label", has_text="Bruins").click()
+    page.locator("summary").click()
+    assert "Bruins" in hero.inner_text()
+    page.evaluate("update(2,0)")
+    assert "Everton" in banner.inner_text() and "Everton" in hero.inner_text()
+    page.clock.fast_forward(7100)
+    assert not banner.inner_text() and "Bruins" in hero.inner_text()
+    page.locator(".match", has_text="Everton").click()
+    page.evaluate("update(2,1)")
+    assert "Hull" in banner.inner_text() and "Everton" in hero.inner_text()
+    page.clock.fast_forward(7100)
+    page.evaluate("update(2,1); update(2,0); update(2,1)")
+    assert not banner.inner_text()
+    page.locator(".pin").click()
+    assert "Bruins" in hero.inner_text()
+    page.locator("select").select_option("eng.1")
+    assert page.locator(".match").count() == 3
+    page.locator(".live-only").check()
+    assert page.locator(".match").count() == 2
+    page.locator("[data-filter=nhl]").click()
+    assert page.locator(".match").count() == 1
+    page.locator(".tv-mode").check()
+    for width in (360, 390, 768, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.locator(".shell,.hero,.match").evaluate_all(
+            "nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)"
+        ), width
+    assert not errors, errors
+    browser.close()
+    print("Card smoke checks passed")

@@ -1,4 +1,4 @@
-/* Sports Centre v0.2.0 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v0.3.0 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -22,6 +22,16 @@
   const dateText = x => x ? new Intl.DateTimeFormat("en-GB", {weekday:"short", day:"numeric", month:"short", timeZone:"Europe/London"}).format(new Date(x)) : "";
   const scores = m => [m.home?.score ?? "–", m.away?.score ?? "–"];
   const isWebURL = x => { try { return new URL(x).protocol === "https:"; } catch { return false; } };
+  // NHL score feeds supply abbreviations but usually omit the club palette.
+  const nhlColours = {
+    ANA:"FC4C02", BOS:"FFB81C", BUF:"003087", CAR:"CC0000", CBJ:"002654",
+    CGY:"C8102E", CHI:"CF0A2C", COL:"6F263D", DAL:"006847", DET:"CE1126",
+    EDM:"FF4C00", FLA:"C8102E", LAK:"A2AAAD", MIN:"154734", MTL:"AF1E2D",
+    NJD:"CE1126", NSH:"FFB81C", NYI:"00539B", NYR:"0038A8", OTT:"C52032",
+    PHI:"F74902", PIT:"FCB514", SEA:"68A2B9", SJS:"006D75", STL:"002F87",
+    TBL:"002868", TOR:"00205B", UTA:"6CACE4", VAN:"00205B", VGK:"B4975A",
+    WPG:"041E42", WSH:"C8102E"
+  };
   const sorted = matches => {
     const now=Date.now(), today=ukDay(now);
     return [...matches].sort((a,b) => {
@@ -45,11 +55,26 @@
       this._news = [];
       this._flashIds = new Set();
       this._built = false;
+      this._featureIndex=0;
+      this._goals=[];
+      this._announced=new Set();
+      this._favourites=new Set();
     }
     setConfig(config) {
       this._config = {title:"Sports Centre", page_size:10, rotation_seconds:12, ...config};
       this._mainPage = 0; this._sideIndex = 0;
       if (!this._built) this._build();
+      this._storage="sports-centre:favourites:"+JSON.stringify([config.title,config.entities,config.favourites]);
+      this._favourites=new Set(config.favourites||[]);
+      try{
+        const local=JSON.parse(localStorage.getItem(this._storage));
+        if(Array.isArray(local))this._favourites=new Set(local);
+      }catch{}
+      this._teamSignature=null;
+      this._tv.checked=!!config.tv_mode;
+      this._shell.classList.toggle("tv",this._tv.checked);
+      this._goals=[];
+      this._showGoal();
       this._title.textContent = this._config.title;
       this._signature = "";
       this._sync();
@@ -60,10 +85,19 @@
     getCardSize() {return 13;}
     getGridOptions() {return {columns:"full", rows:12, min_rows:8};}
     connectedCallback(){this._startTimer();}
-    disconnectedCallback(){clearInterval(this._timer); clearInterval(this._clockTimer);}
+    disconnectedCallback(){
+      this._goals=[];
+      if(this._built)this._showGoal();
+      clearInterval(this._featureTimer);clearInterval(this._timer); clearInterval(this._clockTimer);}
     _startTimer() {
       clearInterval(this._timer); clearInterval(this._clockTimer);
       if (!this.isConnected || !this._config) return;
+      clearInterval(this._featureTimer);
+      this._featureTimer=setInterval(()=>{
+        if(!this._hasRendered||this._pin||this._goal)return;
+        this._featureIndex++;
+        this._feature(this._filtered());
+      },Math.max(5,Number(this._config.featured_seconds)||15)*1000);
       this._timer = setInterval(()=> {this._sideIndex++; this._renderSidebar();}, Math.max(6, Number(this._config.rotation_seconds)||12)*1000);
       this._clockTimer = setInterval(()=>this._updateClock(),1000);
       this._updateClock();
@@ -115,12 +149,46 @@
 .empty{color:var(--muted);font-size:14px;padding:24px;text-align:center}
 @media(prefers-reduced-motion:reduce){.ticker-track{animation:none}.ticker-window{overflow:auto}}
 @media(max-width:700px){.layout{grid-template-columns:1fr}.header{padding:15px 12px;gap:10px}.tabs{margin-left:0;order:3;width:100%;justify-content:space-around}.clock{margin-left:auto}.event{grid-template-columns:60px 88px minmax(0,1fr);gap:4px;padding:9px}.event-detail{grid-column:3}.match{padding:8px;gap:4px;grid-template-columns:minmax(0,1fr) minmax(48px,auto) minmax(0,1fr) 42px}.team img{width:17px;height:17px}.full{display:none}.sidebar{max-height:none}}
+.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#101c2c;font-size:13px}
+.controls select,.controls summary,.pin,.tv-button{background:#1d3047;color:var(--ink);border:1px solid #38516b;border-radius:7px;padding:8px;font:inherit;cursor:pointer}
+.controls select{max-width:100%;flex:1;min-width:135px}
+.controls label{display:flex;align-items:center;gap:5px;cursor:pointer;min-height:34px}
+.controls input{accent-color:var(--accent);width:16px;height:16px}
+details[open]{width:100%}.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-height:210px;overflow:auto;background:var(--surface);padding:6px}
+.hero{background:linear-gradient(110deg,var(--home),transparent 48%),linear-gradient(250deg,var(--away),transparent 48%),#112137}
+.hero-top,.league,.group{display:flex;align-items:center;gap:6px}
+.league img,.group img,.team img,.hero-team img,.side-name img{background:#eff5fb;border-radius:50%;padding:2px;object-fit:contain;flex:none}
+.league img,.group img{width:22px;height:22px}.team img,.side-name img{width:26px;height:26px}
+.hero-team img{width:clamp(52px,6vw,76px);height:clamp(52px,6vw,76px);padding:5px;box-shadow:0 5px 18px #0004}
+.hero-team{overflow-wrap:anywhere}.hero-score{white-space:nowrap}.hero-game{gap:6px}
+.pin{margin-left:auto;font-size:11px;white-space:nowrap}
+.match,.side-match{width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line)}
+.match:hover,.side-match:hover{background:#22354c}
+.match:focus-visible,.side-match:focus-visible{outline-offset:-3px}
+button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent)}
+.star{color:#ffd574;margin-right:3px}
+.banner{position:fixed;z-index:1000;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(92vw,490px);pointer-events:none}
+.goal{display:flex;align-items:center;gap:14px;padding:15px;border-radius:10px;background:#0b2532;color:white;border:1px solid var(--accent);box-shadow:0 8px 32px #0007;font-weight:700}
+.goal b,.ticker-label{background:var(--accent);color:#092337;letter-spacing:.1em;font-weight:900}
+.goal b{padding:7px;border-radius:5px}.ticker-label{transform:skew(-9deg);margin-left:-5px;padding-left:20px}.ticker-source{color:var(--accent);text-transform:uppercase}
+.tv .match,.tv .side-name,.tv .event,.tv .ticker-item,.tv .status{font-size:clamp(16px,1.25vw,26px)}
+.tv .score,.tv .side-score{font-size:clamp(21px,1.6vw,32px)}.tv .hero-score{font-size:clamp(36px,5vw,90px)}
+@media(max-width:520px){.controls{gap:6px;padding:8px;font-size:12px}.controls select{width:100%;flex-basis:100%}.tv-button{margin-left:auto}.team{gap:4px}.team img{width:21px;height:21px}.hero{padding:10px}.hero-top{font-size:11px}.match{padding:8px 5px}.hero-score{font-size:28px}.group{font-size:10px}}
+@media(prefers-reduced-motion:no-preference){.goal,.hero-game.changed{animation:arrive .36s ease-out}@keyframes arrive{from{opacity:.25;transform:translateY(6px)}}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 <section class="shell">
   <div class="header"><div><h2 class="brand"></h2><div class="strap"></div></div>
     <div class="tabs"><button class="tab active" data-filter="all">All sports</button><button class="tab" data-filter="football">Football</button><button class="tab" data-filter="nhl">NHL</button></div>
     <div class="clock"></div><button class="full" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
   </div>
+  <div class="controls">
+    <select aria-label="Competition"></select>
+    <label><input type="checkbox" class="live-only">Live only</label>
+    <details><summary>★ Favourites</summary><div class="choices"></div></details>
+    <label class="tv-button"><input type="checkbox" class="tv-mode">TV mode</label>
+  </div>
+  <div class="banner" role="status" aria-live="polite"></div>
   <div class="layout">
     <div class="main"><div class="main-head"><strong>Match centre</strong><span class="meta"></span></div><div class="hero"></div><div class="matchlist"></div><div class="paging"></div></div>
     <aside class="sidebar"><div class="side-head"><div><strong></strong><div class="side-sub"></div></div><button class="nav side-next" aria-label="Next competition">›</button></div><div class="side-list"></div><div class="side-progress"></div></aside>
@@ -134,10 +202,17 @@
       this._meta=$(".main-head .meta");this._hero=$(".hero");this._rows=$(".matchlist");this._paging=$(".paging");
       this._sideTitle=$(".side-head strong");this._sideSub=$(".side-sub");this._sideList=$(".side-list");this._sideProgress=$(".side-progress");
       this._eventList=$(".event-list");this._notice=$(".notice");this._track=$(".ticker-track");
+      this._league=$("select");
+      this._live=$(".live-only");
+      this._tv=$(".tv-mode");
+      this._choices=$(".choices");
+      this._banner=$(".banner");
+      this._league.onchange=this._live.onchange=()=>this._resetView();
+      this._tv.onchange=()=>this._shell.classList.toggle("tv",this._tv.checked);
       this.shadowRoot.querySelectorAll(".tab").forEach(btn=>btn.addEventListener("click",()=>{
-        this._filter=btn.dataset.filter; this._mainPage=0;this._sideIndex=0;
+        this._filter=btn.dataset.filter; this._league.value="";this._options();
         this.shadowRoot.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-        this._render();
+        this._resetView();
       }));
       $(".side-next").addEventListener("click",()=>{this._sideIndex++;this._renderSidebar();});
       $(".full").addEventListener("click",async()=>{
@@ -159,23 +234,140 @@
       this._events=this._sources.flatMap(s=>s.events||[]).sort((a,b)=>dateOf(b.observed)-dateOf(a.observed));
       this._news=this._sources.flatMap(s=>s.headlines||[]);
       this._names=Object.fromEntries(this._sources.map(s=>[s.competition,s.competition_name]));
+      this._options();
+      if(this._goal&&!this._matches.some(m=>JSON.stringify([m.id,...scores(m)])===this._goal.key))this._showGoal();
+      this._detectGoals(previous);
+      this._render();
+      this._flashIds.clear();
+    }
+    _resetView(){
+      this._mainPage=this._sideIndex=this._featureIndex=0;
+      this._pin=null;
+      this._goals=[];
+      this._showGoal();
       this._render();
     }
-    _filtered(){return sorted(this._matches.filter(m=>this._filter==="all"||m.sport===this._filter));}
+    _accept(m){
+      return (this._filter==="all" || m.sport===this._filter) &&
+        (!this._league.value || m.league===this._league.value) &&
+        (!this._live.checked || m.state==="live");
+    }
+    _filtered(){return sorted(this._matches.filter(m=>this._accept(m)));}
+    _options(){
+      const leagues=this._sources.filter(s=>s.competition && s.competition!=="news" &&
+        (this._filter==="all" || (s.competition==="nhl"?"nhl":"football")===this._filter));
+      const key=this._league.value;
+      this._league.replaceChildren(new Option("All competitions",""));
+      for(const s of leagues)this._league.add(new Option(s.competition_name,s.competition));
+      if(leagues.some(s=>s.competition===key))this._league.value=key;
+
+      const teams=new Set(this._matches.flatMap(m=>[m.home.name,m.away.name]));
+      teams.delete("TBD");
+      const names=[...new Set([...teams,...this._favourites])].sort();
+      const signature=JSON.stringify(names);
+      if(signature===this._teamSignature)return;
+      this._teamSignature=signature;
+      this._choices.replaceChildren();
+      for(const name of names){
+        const label=make("label"), box=make("input");
+        box.type="checkbox";
+        box.checked=this._favourites.has(name);
+        box.onchange=()=>{
+          if(box.checked)this._favourites.add(name);
+          else this._favourites.delete(name);
+          try{localStorage.setItem(this._storage,JSON.stringify([...this._favourites]));}catch{}
+          this._featureIndex=0;
+          this._render();
+        };
+        label.append(box,document.createTextNode(name));
+        this._choices.append(label);
+      }
+      if(!names.length)this._choices.textContent="Waiting for teams";
+    }
+    _favourite(m){
+      return this._favourites.has(m.home.name)||this._favourites.has(m.away.name);
+    }
+    _feature(games){
+      const pinned=games.find(m=>m.id===this._pin);
+      if(!pinned)this._pin=null;
+      const goal=games.find(m=>m.id===this._goal?.id);
+      const live=games.filter(m=>m.state==="live");
+      const favourites=live.filter(m=>this._favourite(m));
+      const pool=favourites.length?favourites:live;
+      const match=pinned||goal||(pool.length?pool[this._featureIndex%pool.length]:games[0]);
+      this._renderHero(match);
+    }
+    _pinButton(row,m){
+      row.type="button";
+      row.setAttribute("aria-pressed",String(this._pin===m.id));
+      row.title=this._pin===m.id?"Unpin match":"Pin match";
+      row.onclick=()=>{
+        this._pin=this._pin===m.id?null:m.id;
+        this._render();
+      };
+      return row;
+    }
+    _detectGoals(previous){
+      if(this._config.goal_alerts===false)return;
+      for(const m of this._matches){
+        const old=previous.get(m.id);
+        if(!old || !this._accept(m) || !["live","final"].includes(m.state))continue;
+        if(old.state!=="live" && !(old.state==="scheduled" && m.state==="live"))continue;
+        const teams=["home","away"].filter(side=>{
+          const before=old.state==="scheduled"?0:old[side].score;
+          return Number.isInteger(before)&&Number.isInteger(m[side].score)&&m[side].score>before;
+        });
+        if(!teams.length)continue;
+        const key=JSON.stringify([m.id,...scores(m)]);
+        if(this._announced.has(key))continue;
+        this._announced.add(key);
+        this._goals.push({id:m.id,key,teams:teams.map(side=>m[side].name).join(" & ")});
+      }
+      if(!this._goal)this._showGoal();
+    }
+    _showGoal(){
+      clearTimeout(this._goalTimer);
+      this._banner.replaceChildren();
+      this._goal=null;
+      while(this.isConnected && this._goals.length){
+        const goal=this._goals.shift();
+        const m=this._matches.find(x=>x.id===goal.id);
+        if(!m || !this._accept(m) || JSON.stringify([m.id,...scores(m)])!==goal.key)continue;
+        this._goal=goal;
+        const text=make("div","goal");
+        text.append(make("b","","GOAL"),make("span","",goal.teams+" · "+m.home.short+" "+scores(m).join("–")+" "+m.away.short+" · "+this._matchTime(m)));
+        this._banner.append(text);
+        this._goalTimer=setTimeout(()=>{this._showGoal();this._feature(this._filtered());},7000);
+        break;
+      }
+    }
+    _leagueLabel(m,label,cls){
+      const el=make("span",cls,label);
+      const url=m.league==="nhl"?"https://assets.nhle.com/logos/nhl/svg/NHL_light.svg":m.league_logo;
+      if(isWebURL(url)){
+        const logo=make("img");
+        logo.alt="";
+        logo.src=url;
+        logo.onerror=()=>logo.remove();
+        el.prepend(logo);
+      }
+      return el;
+    }
+
     _matchTime(m){
       if(m.state==="scheduled")return timeText(m.start);
       if(m.state==="live")return m.sport==="nhl"?(m.status||m.clock||"LIVE"):(m.status||m.clock||"LIVE");
       if(m.state==="final")return "FT";
       return m.status||"—";
     }
-    _team(team,cls,hero=false){const el=make("div",cls); if(isWebURL(team?.logo)){const img=make("img"); img.src=team.logo;img.alt="";img.loading="lazy";img.addEventListener("error",()=>img.remove());el.append(img);}const name=make("span","",team?.name||"TBD");name.title=team?.name||"";el.append(name);return el;}
+    _team(team,cls,hero=false){const el=make("div",cls); if(isWebURL(team?.logo)){const img=make("img"); img.src=team.logo;img.alt="";img.loading="lazy";img.addEventListener("error",()=>img.remove());el.append(img);}const name=make("span","",team?.name||"TBD");name.title=team?.name||"";if(this._favourites.has(team?.name))name.prepend(make("b","star","★"));el.append(name);return el;}
     _render(){
       if(!this._hasRendered)return;
       const games=this._filtered();const live=games.filter(m=>m.state==="live").length;
       const allLive=this._matches.filter(m=>m.state==="live").length;
       this._strap.textContent=allLive?allLive+" matches live • UK time":"Fixtures, results and live scores • UK time";
       this._meta.textContent=live?live+" LIVE · "+games.length+" fixtures":games.length+" fixtures";
-      this._renderHero(games[0]);
+      this._feature(games);
       this._renderMain(games); this._renderSidebar(); this._renderEvents(); this._renderTicker();
       const stale=this._sources.filter(s=>s.stale);
       this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name).join(", "):"";
@@ -183,9 +375,19 @@
     _renderHero(m){
       this._hero.replaceChildren();
       if(!m){this._hero.append(make("div","empty","No matches available in this selection."));return;}
-      const top=make("div","hero-top");top.append(make("span","",this._names[m.league]||m.league),make("span","",m.state==="live"?"LIVE":dateText(m.start)));
+      const colour=(team,fallback)=>{
+        const hex=team.color || (m.sport==="nhl" && nhlColours[team.short]);
+        return /^[0-9a-f]{6}$/i.test(hex)?"#"+hex+"66":fallback;
+      };
+      this._hero.style.setProperty("--home",colour(m.home,"#20629680"));
+      this._hero.style.setProperty("--away",colour(m.away,"#13766780"));
+      const top=make("div","hero-top");
+      top.append(this._leagueLabel(m,this._names[m.league]||m.league,"league"),
+        this._pinButton(make("button","pin",this._pin===m.id?"Unpin":"Pin"),m),make("span","",m.state==="live"?"LIVE":dateText(m.start)));
       const game=make("div","hero-game"+(this._flashIds.has(m.id)?" flash":""));const mid=make("div");
       const score=scores(m);mid.append(make("div","hero-score",m.state==="scheduled"?timeText(m.start):score.join(" – ")),make("div","hero-status",m.state==="scheduled"?dateText(m.start):this._matchTime(m)));
+      game.classList.toggle("changed",this._featuredId!==m.id);
+      this._featuredId=m.id;
       game.append(this._team(m.home,"hero-team",true),mid,this._team(m.away,"hero-team",true));this._hero.append(top,game);
     }
     _renderMain(games){
@@ -194,12 +396,12 @@
       let previous="";
       for(const m of games.slice(this._mainPage*count,(this._mainPage+1)*count)){
         const group=(this._names[m.league]||m.league)+" · "+dateText(m.start);
-        if(group!==previous){this._rows.append(make("div","group",group));previous=group;}
-        const row=make("div","match"+(this._flashIds.has(m.id)?" flash":"")), result=make("span","score",scores(m).join("–"));
+        if(group!==previous){this._rows.append(this._leagueLabel(m,group,"group"));previous=group;}
+        const row=make("button","match"+(this._flashIds.has(m.id)?" flash":"")), result=make("span","score",scores(m).join("–"));
         const status=make("span","status "+m.state,this._matchTime(m));status.title=m.status||"";
-        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._rows.append(row);
+        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._rows.append(this._pinButton(row,m));
       }
-      if(!games.length)this._rows.append(make("div","empty","Waiting for fixtures."));
+      if(!games.length)this._rows.append(make("div","empty",this._live.checked?"No live games. Turn off Live only to see all fixtures.":"Waiting for fixtures."));
       const prev=make("button","nav","‹");prev.disabled=this._mainPage===0;prev.setAttribute("aria-label","Previous matches");prev.addEventListener("click",()=>{this._mainPage--;this._renderMain(games);});
       const next=make("button","nav","›");next.disabled=this._mainPage>=pages-1;next.setAttribute("aria-label","Next matches");next.addEventListener("click",()=>{this._mainPage++;this._renderMain(games);});
       this._paging.append(prev,make("span","","Page "+(this._mainPage+1)+" of "+pages),next);
@@ -210,25 +412,30 @@
       const leagues=[...new Set(all.map(m=>m.league))].sort((a,b)=>Number(liveLeagues.has(b))-Number(liveLeagues.has(a)));
       const panels=[];
       for(const league of leagues){const games=all.filter(m=>m.league===league);for(let i=0;i<games.length;i+=5)panels.push({league,games:games.slice(i,i+5),page:i/5+1,total:Math.ceil(games.length/5)});}
-      this._sideList.replaceChildren();this._sideProgress.replaceChildren();
+      this._sideList.replaceChildren();
+      if(this._panelIndex!==this._sideIndex){
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
+          this._sideList.animate([{opacity:.4,transform:"translateY(6px)"},{opacity:1,transform:"none"}],{duration:350});
+        this._panelIndex=this._sideIndex;
+      }this._sideProgress.replaceChildren();
       if(!panels.length){this._sideTitle.textContent="Scoreboard";this._sideSub.textContent="No fixtures";return;}
       const index=this._sideIndex%panels.length,p=panels[index];
-      this._sideTitle.textContent=this._names[p.league]||p.league;this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
-      for(const m of p.games){const row=make("div","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._sideList.append(row);}
+      this._sideTitle.replaceChildren(this._leagueLabel(p.games[0],this._names[p.league]||p.league,"league"));this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
+      for(const m of p.games){const row=make("button","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._sideList.append(this._pinButton(row,m));}
       for(let i=0;i<Math.min(panels.length,28);i++)this._sideProgress.append(make("span",i===index?"active":""));
     }
     _renderEvents(){
-      const map=new Map(this._matches.map(m=>[m.id,m]));
-      const events=this._events.filter(e=>this._filter==="all"||map.get(e.match_id)?.sport===this._filter);
+      const map=new Set(this._filtered().map(m=>m.id));
+      const events=this._events.filter(e=>map.has(e.match_id));
       this._eventList.replaceChildren();
       for(const e of events.slice(0,5)){const row=make("div","event"), cls=e.kind==="RED CARD"?"red":e.kind==="YELLOW CARD"?"yellow":"";
         row.append(make("span","event-clock",e.clock||"—"),make("span","event-kind "+cls,e.kind),make("span","event-match",e.match||""),make("span","event-detail",[e.team,e.player].filter(Boolean).join(" · ")||"Score changed"));this._eventList.append(row);}
       if(!events.length)this._eventList.append(make("div","empty","Match events will appear as games happen."));
     }
     _renderTicker(){
-      const map=new Map(this._matches.map(m=>[m.id,m]));
-      const events=this._events.filter(e=>this._filter==="all"||map.get(e.match_id)?.sport===this._filter);
-      const news=this._news.filter(n=>this._filter==="all"||(this._filter==="nhl"?n.source==="ESPN NHL":n.source!=="ESPN NHL"));
+      const map=new Set(this._filtered().map(m=>m.id));
+      const events=this._events.filter(e=>map.has(e.match_id));
+      const news=(this._league.value||this._live.checked)?[]:this._news.filter(n=>this._filter==="all"||(this._filter==="nhl"?n.source==="ESPN NHL":n.source!=="ESPN NHL"));
       const items=[...events.slice(0,8).map(e=>({label:e.kind,title:[e.match,e.team,e.player,e.clock].filter(Boolean).join(" · ")})),...news.slice(0,14).map(n=>({label:n.source,title:n.title}))];
       if(!items.length)items.push({label:"Sports Centre",title:"Waiting for the latest match updates and headlines."});
       const sig=JSON.stringify(items);

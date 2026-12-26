@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- Added browser favourites, rotating featured games, pinning, competition and live filters.
+- Added queued goal banners and temporary match highlights with pin priority.
+- Added team gradients, larger badges, league logos, TV mode, transitions and ticker changes.
+- Added simulated browser checks. Existing dashboard configuration remains compatible.
+
 ## 0.2.0
 - HACS-compatible integration structure.
 - Dashboard card bundled and automatically loaded with a versioned URL.

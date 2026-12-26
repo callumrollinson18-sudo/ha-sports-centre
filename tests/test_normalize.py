@@ -19,6 +19,17 @@ def football_event(name="STATUS_IN_PROGRESS", state="in"):
     }]}
 
 class TestNormalize(unittest.TestCase):
+    def test_football_branding(self):
+        event = football_event()
+        event["competitions"][0]["competitors"][0]["team"]["color"] = "ff7700"
+        logo = "https://example.org/logo.png"
+        payload = {"events": [event], "leagues": [{"logos": [{"href": logo}]}]}
+        match = mod.espn_matches(payload, "eng.2")[0]
+        self.assertEqual(match["league_logo"], logo)
+        self.assertEqual(match["home"]["color"], "ff7700")
+        self.assertEqual(match["away"]["color"], "")
+
+
     def test_live_football(self):
         m = mod.espn_matches({"events":[football_event()]}, "eng.2")[0]
         self.assertEqual((m["state"], m["home"]["score"], m["away"]["score"]), ("live",2,1))
