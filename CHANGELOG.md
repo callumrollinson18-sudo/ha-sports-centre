@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.2.0
+- HACS-compatible integration structure.
+- Dashboard card bundled and automatically loaded with a versioned URL.
+- Football requests use unfiltered ESPN scoreboard endpoints, as validated on the user's PC.
+- Include exact HTTP error codes, with longer retry delays for 403 and 429.
+- Prioritise live matches and today's results before later fixtures.
+- Existing Sports Centre configuration and sensor IDs remain unchanged.
+
+## 0.1.0
+- Initial prototype: nine football competitions, NHL, rotating scoreboard, headlines, match events, and score-change highlights.

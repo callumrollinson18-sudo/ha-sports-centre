@@ -1,0 +1,11 @@
+# Use in a new dashboard's raw configuration editor.
+title: Sports Centre
+views:
+  - title: Live Sports
+    path: live
+    type: panel
+    cards:
+      - type: custom:sports-centre-card
+        title: Sports Centre
+        page_size: 12
+        rotation_seconds: 12

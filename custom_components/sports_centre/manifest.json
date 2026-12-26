@@ -1,0 +1,18 @@
+{
+  "domain": "sports_centre",
+  "name": "Sports Centre",
+  "version": "0.2.0",
+  "config_flow": true,
+  "documentation": "https://github.com/callumrollinson18-sudo/ha-sports-centre",
+  "codeowners": [
+    "@callumrollinson18-sudo"
+  ],
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "issue_tracker": "https://github.com/callumrollinson18-sudo/ha-sports-centre/issues",
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "single_config_entry": true
+}

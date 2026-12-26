@@ -1,0 +1,244 @@
+/* Sports Centre v0.2.0 — standalone Home Assistant card, no external JS dependencies. */
+(() => {
+  "use strict";
+  const tag = "sports-centre-card";
+  if (customElements.get(tag)) return;
+  const make = (name, cls, value) => {
+    const el = document.createElement(name);
+    if (cls) el.className = cls;
+    if (value !== undefined && value !== null) el.textContent = String(value);
+    return el;
+  };
+  const dateOf = x => new Date(x || 0).getTime();
+  const ukDay = x => new Intl.DateTimeFormat("en-CA", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Europe/London"}).format(new Date(x));
+  const priority = (m,today,now) => {
+    if (m.state==="live") return 0;
+    if (dateOf(m.start) && ukDay(m.start)===today) return m.state==="scheduled"?1:2;
+    if (m.state==="scheduled" && dateOf(m.start)>=now) return 3;
+    if (m.state==="other") return 5;
+    return 4;
+  };
+  const timeText = x => x ? new Intl.DateTimeFormat("en-GB", {hour:"2-digit", minute:"2-digit", timeZone:"Europe/London"}).format(new Date(x)) : "—";
+  const dateText = x => x ? new Intl.DateTimeFormat("en-GB", {weekday:"short", day:"numeric", month:"short", timeZone:"Europe/London"}).format(new Date(x)) : "";
+  const scores = m => [m.home?.score ?? "–", m.away?.score ?? "–"];
+  const isWebURL = x => { try { return new URL(x).protocol === "https:"; } catch { return false; } };
+  const sorted = matches => {
+    const now=Date.now(), today=ukDay(now);
+    return [...matches].sort((a,b) => {
+    const rank = priority(a,today,now) - priority(b,today,now);
+    if (rank) return rank;
+    if (a.state===b.state && a.state==="final") return dateOf(b.start)-dateOf(a.start);
+    return dateOf(a.start)-dateOf(b.start);
+  }); };
+  class SportsCentreCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({mode:"open"});
+      this._filter = "all";
+      this._mainPage = 0;
+      this._sideIndex = 0;
+      this._signature = "";
+      this._tickerSignature = "";
+      this._sources = [];
+      this._matches = [];
+      this._events = [];
+      this._news = [];
+      this._flashIds = new Set();
+      this._built = false;
+    }
+    setConfig(config) {
+      this._config = {title:"Sports Centre", page_size:10, rotation_seconds:12, ...config};
+      this._mainPage = 0; this._sideIndex = 0;
+      if (!this._built) this._build();
+      this._title.textContent = this._config.title;
+      this._signature = "";
+      this._sync();
+      this._startTimer();
+    }
+    static getStubConfig() {return {title:"Sports Centre", page_size:10, rotation_seconds:12};}
+    set hass(hass) {this._hass = hass; this._sync();}
+    getCardSize() {return 13;}
+    getGridOptions() {return {columns:"full", rows:12, min_rows:8};}
+    connectedCallback(){this._startTimer();}
+    disconnectedCallback(){clearInterval(this._timer); clearInterval(this._clockTimer);}
+    _startTimer() {
+      clearInterval(this._timer); clearInterval(this._clockTimer);
+      if (!this.isConnected || !this._config) return;
+      this._timer = setInterval(()=> {this._sideIndex++; this._renderSidebar();}, Math.max(6, Number(this._config.rotation_seconds)||12)*1000);
+      this._clockTimer = setInterval(()=>this._updateClock(),1000);
+      this._updateClock();
+    }
+    _build() {
+      this._built = true;
+      this.shadowRoot.innerHTML = `
+<style>
+:host{display:block;--bg:#101927;--surface:#172437;--surface2:#1d2d43;--line:#2f4158;--muted:#a2b4c9;--ink:#f5f8fc;--accent:#5de3bd;font-family:Inter,Roboto,Arial,sans-serif}
+*{box-sizing:border-box} button{font:inherit;color:inherit;cursor:pointer} button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.shell{background:var(--bg);color:var(--ink);border-radius:14px;overflow:hidden;border:1px solid var(--line);min-height:520px;display:flex;flex-direction:column}
+.shell:fullscreen{border:0;border-radius:0;overflow:auto;padding:clamp(0px,1vw,20px)}
+.header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:20px 24px;border-bottom:1px solid var(--line);background:#142033}
+.brand{font-size:clamp(22px,2.2vw,32px);font-weight:800;letter-spacing:-.045em;margin:0;line-height:1}
+.strap{color:var(--muted);font-size:12px;margin-top:6px}
+.tabs{display:flex;gap:4px;background:#0e1825;border:1px solid var(--line);border-radius:9px;padding:3px;margin-left:auto}
+.tab{border:0;background:none;padding:8px 14px;border-radius:6px;color:var(--muted);font-weight:650;font-size:13px}
+.tab.active{background:var(--surface2);color:var(--ink)}
+.clock{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.full{border:1px solid var(--line);background:transparent;border-radius:7px;padding:8px 10px;color:var(--muted);font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,2.05fr) minmax(245px,1fr);gap:14px;padding:14px;flex:1}
+.main,.sidebar,.events{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.main-head,.side-head,.event-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.main-head strong,.side-head strong,.event-head strong{font-size:13px;letter-spacing:.02em}
+.meta{color:var(--muted);font-size:12px;white-space:nowrap}
+.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:6px}
+.hero{min-height:116px;background:linear-gradient(105deg,#214055,#233248 55%,#1b3842);padding:14px 16px;border-bottom:1px solid var(--line)}
+.hero-top{display:flex;justify-content:space-between;color:#b8d5e4;font-size:12px;font-weight:700;margin-bottom:10px}
+.hero-game{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:16px;text-align:center}
+.hero-team{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;font-weight:700;font-size:clamp(13px,1.5vw,18px)}
+.hero-team img{width:42px;height:42px;object-fit:contain}
+.hero-score{font-variant-numeric:tabular-nums;font-size:clamp(32px,4vw,54px);font-weight:800;letter-spacing:-.08em;white-space:nowrap}
+.hero-status{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.02em}
+.group{color:#9fb2c9;background:#1a2a3e;padding:7px 14px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.match{display:grid;grid-template-columns:minmax(0,1fr) minmax(58px,auto) minmax(0,1fr) 66px;align-items:center;gap:8px;padding:9px 14px;min-height:42px;border-bottom:1px solid #25364b;font-size:13px}
+.match:last-child{border-bottom:0}.team{display:flex;gap:7px;align-items:center;min-width:0}.team.away{justify-content:flex-end;text-align:right}.team span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team img{width:21px;height:21px;object-fit:contain;flex:none}.score{text-align:center;background:#0f1b29;color:var(--ink);padding:5px 8px;border-radius:5px;font-size:16px;font-weight:780;white-space:nowrap;font-variant-numeric:tabular-nums}
+.status{font-size:11px;text-align:right;color:var(--muted);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.status.live{color:var(--accent)}
+.flash .score,.flash .side-score,.flash .hero-score{animation:scoreflash 2.8s ease-out}@keyframes scoreflash{0%,25%{background:#5de3bd;color:#092f32;box-shadow:0 0 16px #5de3bd99}100%{box-shadow:none}}
+.paging{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;color:var(--muted);font-size:12px}
+.nav{background:none;border:1px solid var(--line);padding:4px 12px;border-radius:5px}.nav:disabled{opacity:.3;cursor:default}
+.sidebar{display:flex;flex-direction:column}.side-head{align-items:flex-start}.side-head strong{display:block;color:#e0f0fc;font-size:15px}
+.side-sub{font-size:11px;color:var(--muted);margin-top:4px}.side-match{padding:13px 14px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+.side-name{display:flex;gap:8px;align-items:center;min-width:0;font-size:13px;font-weight:650}.side-name img{width:23px;height:23px;object-fit:contain}.side-name span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.side-score{background:#0f1b29;border-radius:4px;min-width:34px;padding:4px 8px;text-align:center;font-variant-numeric:tabular-nums;font-size:17px;font-weight:800}.side-status{grid-column:1/-1;text-align:right;font-size:11px;color:var(--muted)}.side-status.live{color:var(--accent)}.side-progress{display:flex;gap:4px;padding:12px 14px;flex-wrap:wrap;margin-top:auto}.side-progress span{height:3px;width:16px;border-radius:2px;background:var(--line)}.side-progress span.active{background:var(--accent)}
+.events{margin:0 14px 14px}.event{display:grid;grid-template-columns:80px 105px minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:9px 16px;border-bottom:1px solid var(--line);font-size:13px}.event:last-child{border:0}.event-kind{font-weight:800;font-size:11px;color:var(--accent)}.event-kind.red{color:#ff8b85}.event-kind.yellow{color:#f4cf70}.event-clock,.event-detail{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.event-match{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticker{display:flex;align-items:stretch;background:#0c3540;min-height:43px;border-top:1px solid #35616a;margin-top:auto}.ticker-label{background:var(--accent);color:#132d35;font-size:11px;font-weight:850;letter-spacing:.07em;padding:0 14px;display:flex;align-items:center;white-space:nowrap}.ticker-window{overflow:hidden;position:relative;flex:1;display:flex;align-items:center}.ticker-track{display:flex;width:max-content;animation:marquee var(--duration,65s) linear infinite;white-space:nowrap;will-change:transform}.ticker-set{display:flex;align-items:center;gap:30px;padding-right:30px}.ticker-item{font-size:13px;color:#e9f8f6;font-weight:650}.ticker-source{font-size:11px;color:#91d3c5;margin-right:8px}.ticker-window:hover .ticker-track{animation-play-state:paused}@keyframes marquee{to{transform:translateX(-50%)}}
+.notice{color:#f2c577;font-size:12px;padding:7px 16px;background:#292a28;border-top:1px solid #4b4631}.notice:empty{display:none}
+.empty{color:var(--muted);font-size:14px;padding:24px;text-align:center}
+@media(prefers-reduced-motion:reduce){.ticker-track{animation:none}.ticker-window{overflow:auto}}
+@media(max-width:700px){.layout{grid-template-columns:1fr}.header{padding:15px 12px;gap:10px}.tabs{margin-left:0;order:3;width:100%;justify-content:space-around}.clock{margin-left:auto}.event{grid-template-columns:60px 88px minmax(0,1fr);gap:4px;padding:9px}.event-detail{grid-column:3}.match{padding:8px;gap:4px;grid-template-columns:minmax(0,1fr) minmax(48px,auto) minmax(0,1fr) 42px}.team img{width:17px;height:17px}.full{display:none}.sidebar{max-height:none}}
+</style>
+<section class="shell">
+  <div class="header"><div><h2 class="brand"></h2><div class="strap"></div></div>
+    <div class="tabs"><button class="tab active" data-filter="all">All sports</button><button class="tab" data-filter="football">Football</button><button class="tab" data-filter="nhl">NHL</button></div>
+    <div class="clock"></div><button class="full" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
+  </div>
+  <div class="layout">
+    <div class="main"><div class="main-head"><strong>Match centre</strong><span class="meta"></span></div><div class="hero"></div><div class="matchlist"></div><div class="paging"></div></div>
+    <aside class="sidebar"><div class="side-head"><div><strong></strong><div class="side-sub"></div></div><button class="nav side-next" aria-label="Next competition">›</button></div><div class="side-list"></div><div class="side-progress"></div></aside>
+  </div>
+  <section class="events"><div class="event-head"><strong>Latest match events</strong><span class="meta">Live feed</span></div><div class="event-list"></div></section>
+  <div class="notice"></div>
+  <div class="ticker"><span class="ticker-label">LATEST</span><div class="ticker-window"><div class="ticker-track"></div></div></div>
+</section>`;
+      const $ = x=>this.shadowRoot.querySelector(x);
+      this._shell=$(".shell");this._title=$(".brand");this._strap=$(".strap");this._clock=$(".clock");
+      this._meta=$(".main-head .meta");this._hero=$(".hero");this._rows=$(".matchlist");this._paging=$(".paging");
+      this._sideTitle=$(".side-head strong");this._sideSub=$(".side-sub");this._sideList=$(".side-list");this._sideProgress=$(".side-progress");
+      this._eventList=$(".event-list");this._notice=$(".notice");this._track=$(".ticker-track");
+      this.shadowRoot.querySelectorAll(".tab").forEach(btn=>btn.addEventListener("click",()=>{
+        this._filter=btn.dataset.filter; this._mainPage=0;this._sideIndex=0;
+        this.shadowRoot.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
+        this._render();
+      }));
+      $(".side-next").addEventListener("click",()=>{this._sideIndex++;this._renderSidebar();});
+      $(".full").addEventListener("click",async()=>{
+        try {if(document.fullscreenElement) await document.exitFullscreen();else await this._shell.requestFullscreen();}catch{}
+      });
+      this._updateClock();
+    }
+    _updateClock(){if(this._clock)this._clock.textContent=timeText(new Date().toISOString());}
+    _sync(){
+      if(!this._built||!this._hass)return;
+      const states=Object.values(this._hass.states).filter(s=>s.attributes?.sports_centre===true && (!this._config.entities || this._config.entities.includes(s.entity_id)));
+      const signature=states.map(s=>s.entity_id+":"+s.last_updated).join("|");
+      if(signature===this._signature && this._hasRendered)return;
+      this._signature=signature; this._hasRendered=true;
+      this._sources=states.map(s=>s.attributes);
+      const previous=new Map(this._matches.map(m=>[m.id,m]));
+      this._matches=this._sources.flatMap(s=>s.matches||[]);
+      this._flashIds=new Set(this._matches.filter(m=>{const old=previous.get(m.id);return old && m.state==="live" && old.state==="live" && scores(old).join(":")!==scores(m).join(":");}).map(m=>m.id));
+      this._events=this._sources.flatMap(s=>s.events||[]).sort((a,b)=>dateOf(b.observed)-dateOf(a.observed));
+      this._news=this._sources.flatMap(s=>s.headlines||[]);
+      this._names=Object.fromEntries(this._sources.map(s=>[s.competition,s.competition_name]));
+      this._render();
+    }
+    _filtered(){return sorted(this._matches.filter(m=>this._filter==="all"||m.sport===this._filter));}
+    _matchTime(m){
+      if(m.state==="scheduled")return timeText(m.start);
+      if(m.state==="live")return m.sport==="nhl"?(m.status||m.clock||"LIVE"):(m.status||m.clock||"LIVE");
+      if(m.state==="final")return "FT";
+      return m.status||"—";
+    }
+    _team(team,cls,hero=false){const el=make("div",cls); if(isWebURL(team?.logo)){const img=make("img"); img.src=team.logo;img.alt="";img.loading="lazy";img.addEventListener("error",()=>img.remove());el.append(img);}const name=make("span","",team?.name||"TBD");name.title=team?.name||"";el.append(name);return el;}
+    _render(){
+      if(!this._hasRendered)return;
+      const games=this._filtered();const live=games.filter(m=>m.state==="live").length;
+      const allLive=this._matches.filter(m=>m.state==="live").length;
+      this._strap.textContent=allLive?allLive+" matches live • UK time":"Fixtures, results and live scores • UK time";
+      this._meta.textContent=live?live+" LIVE · "+games.length+" fixtures":games.length+" fixtures";
+      this._renderHero(games[0]);
+      this._renderMain(games); this._renderSidebar(); this._renderEvents(); this._renderTicker();
+      const stale=this._sources.filter(s=>s.stale);
+      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name).join(", "):"";
+    }
+    _renderHero(m){
+      this._hero.replaceChildren();
+      if(!m){this._hero.append(make("div","empty","No matches available in this selection."));return;}
+      const top=make("div","hero-top");top.append(make("span","",this._names[m.league]||m.league),make("span","",m.state==="live"?"LIVE":dateText(m.start)));
+      const game=make("div","hero-game"+(this._flashIds.has(m.id)?" flash":""));const mid=make("div");
+      const score=scores(m);mid.append(make("div","hero-score",m.state==="scheduled"?timeText(m.start):score.join(" – ")),make("div","hero-status",m.state==="scheduled"?dateText(m.start):this._matchTime(m)));
+      game.append(this._team(m.home,"hero-team",true),mid,this._team(m.away,"hero-team",true));this._hero.append(top,game);
+    }
+    _renderMain(games){
+      const count=Math.max(4,Math.min(30,Number(this._config.page_size)||10)); const pages=Math.max(1,Math.ceil(games.length/count));
+      this._mainPage=Math.min(this._mainPage,pages-1);this._rows.replaceChildren();this._paging.replaceChildren();
+      let previous="";
+      for(const m of games.slice(this._mainPage*count,(this._mainPage+1)*count)){
+        const group=(this._names[m.league]||m.league)+" · "+dateText(m.start);
+        if(group!==previous){this._rows.append(make("div","group",group));previous=group;}
+        const row=make("div","match"+(this._flashIds.has(m.id)?" flash":"")), result=make("span","score",scores(m).join("–"));
+        const status=make("span","status "+m.state,this._matchTime(m));status.title=m.status||"";
+        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._rows.append(row);
+      }
+      if(!games.length)this._rows.append(make("div","empty","Waiting for fixtures."));
+      const prev=make("button","nav","‹");prev.disabled=this._mainPage===0;prev.setAttribute("aria-label","Previous matches");prev.addEventListener("click",()=>{this._mainPage--;this._renderMain(games);});
+      const next=make("button","nav","›");next.disabled=this._mainPage>=pages-1;next.setAttribute("aria-label","Next matches");next.addEventListener("click",()=>{this._mainPage++;this._renderMain(games);});
+      this._paging.append(prev,make("span","","Page "+(this._mainPage+1)+" of "+pages),next);
+    }
+    _renderSidebar(){
+      if(!this._built||!this._hasRendered)return;
+      const all=this._filtered();const liveLeagues=new Set(all.filter(m=>m.state==="live").map(m=>m.league)); 
+      const leagues=[...new Set(all.map(m=>m.league))].sort((a,b)=>Number(liveLeagues.has(b))-Number(liveLeagues.has(a)));
+      const panels=[];
+      for(const league of leagues){const games=all.filter(m=>m.league===league);for(let i=0;i<games.length;i+=5)panels.push({league,games:games.slice(i,i+5),page:i/5+1,total:Math.ceil(games.length/5)});}
+      this._sideList.replaceChildren();this._sideProgress.replaceChildren();
+      if(!panels.length){this._sideTitle.textContent="Scoreboard";this._sideSub.textContent="No fixtures";return;}
+      const index=this._sideIndex%panels.length,p=panels[index];
+      this._sideTitle.textContent=this._names[p.league]||p.league;this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
+      for(const m of p.games){const row=make("div","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._sideList.append(row);}
+      for(let i=0;i<Math.min(panels.length,28);i++)this._sideProgress.append(make("span",i===index?"active":""));
+    }
+    _renderEvents(){
+      const map=new Map(this._matches.map(m=>[m.id,m]));
+      const events=this._events.filter(e=>this._filter==="all"||map.get(e.match_id)?.sport===this._filter);
+      this._eventList.replaceChildren();
+      for(const e of events.slice(0,5)){const row=make("div","event"), cls=e.kind==="RED CARD"?"red":e.kind==="YELLOW CARD"?"yellow":"";
+        row.append(make("span","event-clock",e.clock||"—"),make("span","event-kind "+cls,e.kind),make("span","event-match",e.match||""),make("span","event-detail",[e.team,e.player].filter(Boolean).join(" · ")||"Score changed"));this._eventList.append(row);}
+      if(!events.length)this._eventList.append(make("div","empty","Match events will appear as games happen."));
+    }
+    _renderTicker(){
+      const map=new Map(this._matches.map(m=>[m.id,m]));
+      const events=this._events.filter(e=>this._filter==="all"||map.get(e.match_id)?.sport===this._filter);
+      const news=this._news.filter(n=>this._filter==="all"||(this._filter==="nhl"?n.source==="ESPN NHL":n.source!=="ESPN NHL"));
+      const items=[...events.slice(0,8).map(e=>({label:e.kind,title:[e.match,e.team,e.player,e.clock].filter(Boolean).join(" · ")})),...news.slice(0,14).map(n=>({label:n.source,title:n.title}))];
+      if(!items.length)items.push({label:"Sports Centre",title:"Waiting for the latest match updates and headlines."});
+      const sig=JSON.stringify(items);
+      if(sig===this._tickerSignature)return;
+      this._tickerSignature=sig;this._track.replaceChildren();
+      for(let i=0;i<2;i++){const group=make("div","ticker-set");if(i)group.setAttribute("aria-hidden","true");for(const item of items){const el=make("span","ticker-item");el.append(make("span","ticker-source",item.label),document.createTextNode(item.title+"  •"));group.append(el);}this._track.append(group);}
+      const chars=items.reduce((sum,x)=>sum+x.title.length+x.label.length,0);this._track.style.setProperty("--duration",Math.max(20,Math.round(chars/12))+"s");
+    }
+  }
+  customElements.define(tag,SportsCentreCard);
+  window.customCards=window.customCards||[];
+  window.customCards.push({type:tag,name:"Sports Centre",description:"Live football and NHL scoreboards, match events and headlines."});
+})();

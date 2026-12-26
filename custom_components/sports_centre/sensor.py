@@ -1,0 +1,34 @@
+"""Sports Centre sensors."""
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from .const import LEAGUES
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    coordinator = entry.runtime_data
+    async_add_entities(SportsSensor(coordinator, entry.entry_id, key) for key in coordinator.keys)
+
+class SportsSensor(CoordinatorEntity, SensorEntity):
+    _attr_icon = "mdi:scoreboard"
+
+    def __init__(self, coordinator, entry_id, key):
+        super().__init__(coordinator)
+        self.key = key
+        self._attr_unique_id = f"{entry_id}_{key}"
+        self._attr_name = f"Sports Centre {LEAGUES.get(key, 'Headlines')}"
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data.get(self.key, {})
+        if self.key == "news":
+            return len(data.get("headlines", []))
+        return data.get("live", 0)
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data.get(self.key, {})
+        return {
+            "sports_centre": True,
+            "competition": self.key,
+            "competition_name": LEAGUES.get(self.key, "Headlines"),
+            **data,
+        }
