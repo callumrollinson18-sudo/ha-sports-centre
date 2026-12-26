@@ -4,10 +4,29 @@
       "user": {
         "title": "Sports Centre",
         "description": "Choose competitions to follow. Scores come from ESPN and NHL public feeds; no API key is needed.",
-        "data": {"leagues": "Competitions", "news": "Enable sports headlines"}
+        "data": {
+          "leagues": "Competitions",
+          "news": "Enable sports headlines"
+        }
       }
     },
-    "error": {"empty": "Select at least one competition."},
-    "abort": {"already_configured": "Sports Centre is already configured."}
+    "error": {
+      "empty": "Select at least one competition."
+    },
+    "abort": {
+      "already_configured": "Sports Centre is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Alternative team badges",
+        "description": "Optional. Supply your own TheSportsDB v1 key to search by team name when primary images fail. Check your plan permits local caching. Leave blank to keep the current setting. Run Refresh badges after enabling.",
+        "data": {
+          "sportsdb_key": "TheSportsDB API key",
+          "remove_key": "Remove key and disable future lookups"
+        }
+      }
+    }
   }
 }

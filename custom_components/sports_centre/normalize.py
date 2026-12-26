@@ -39,6 +39,7 @@ def espn_team(comp):
     return {
         "name": t.get("shortDisplayName") or t.get("displayName") or t.get("name") or "TBD",
         "short": t.get("abbreviation") or t.get("shortDisplayName") or "TBD",
+        "badge_id": str(t.get("id") or ""),
         "logo": badges[0] if badges else "",
         "alternate_logos": badges[1:],
         "color": t.get("color") or "",
@@ -109,6 +110,7 @@ def nhl_team(team):
     return {
         "name": " ".join(filter(None, [localized(team.get("placeName")), localized(team.get("commonName"))])) or localized(team.get("name")) or team.get("abbrev", "TBD"),
         "short": team.get("abbrev", "TBD"),
+        "badge_id": team.get("abbrev", ""),
         "logo": team.get("logo", ""),
         "score": score(team.get("score")),
     }

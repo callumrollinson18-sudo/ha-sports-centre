@@ -1,4 +1,4 @@
-/* Sports Centre v0.3.1 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v0.3.2 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -21,6 +21,7 @@
   const timeText = x => x ? new Intl.DateTimeFormat("en-GB", {hour:"2-digit", minute:"2-digit", timeZone:"Europe/London"}).format(new Date(x)) : "—";
   const dateText = x => x ? new Intl.DateTimeFormat("en-GB", {weekday:"short", day:"numeric", month:"short", timeZone:"Europe/London"}).format(new Date(x)) : "";
   const scores = m => [m.home?.score ?? "–", m.away?.score ?? "–"];
+  const isBadgeURL = url => /^\/sports_centre_badges\/[a-f0-9]{64}$/.test(url) || isWebURL(url);
   const isWebURL = x => { try { return new URL(x).protocol === "https:"; } catch { return false; } };
   // NHL score feeds supply abbreviations but usually omit the club palette.
   const nhlColours = {
@@ -346,8 +347,8 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     }
     _leagueLabel(m,label,cls){
       const el=make("span",cls,label);
-      const url=m.league==="nhl"?"https://assets.nhle.com/logos/nhl/svg/NHL_light.svg":m.league_logo;
-      if(isWebURL(url)){
+      const url=m.league_logo;
+      if(isBadgeURL(url)){
         const logo=make("img");
         logo.alt="";
         logo.src=url;
@@ -369,7 +370,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       const override=this._config.badge_overrides?.[label];
       const alternatives=Array.isArray(team?.alternate_logos)?team.alternate_logos:[];
       const local=typeof override==="string" && override.startsWith("/local/")?override:null;
-      const urls=[...new Set([local||override,team?.logo,...alternatives].filter(url=>isWebURL(url)||(local&&url===local)))];
+      const urls=[...new Set([local||override,team?.logo,...alternatives].filter(url=>isBadgeURL(url)||(local&&url===local)))];
       const initials=String(team?.short||label).slice(0,3).toUpperCase();
       const fallback=make("i","badge-text",initials);
       fallback.setAttribute("aria-hidden","true");

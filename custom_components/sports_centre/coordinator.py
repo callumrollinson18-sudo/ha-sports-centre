@@ -22,6 +22,11 @@ def public_match(match):
 class SportsCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=30), always_update=False)
+        self.entry = entry
+        self.badges = hass.data[DOMAIN]["badges"]
+        self.badge_task = None
+        self.badges_pending = False
+        self.force_pending = False
         self.session = async_get_clientsession(hass)
         self.keys = list(entry.data.get(CONF_LEAGUES, LEAGUES))
         if entry.data.get(CONF_NEWS, True):
@@ -173,4 +178,36 @@ class SportsCoordinator(DataUpdateCoordinator):
         due = [k for k in self.keys if monotonic() >= self.next_due.get(k, 0)]
         if due:
             await asyncio.gather(*(self._refresh_key(k) for k in due))
-        return dict(self.cache)
+            self.schedule_badges()
+        return self.badges.project(self.cache)
+
+    def schedule_badges(self, force=False):
+        if self.badge_task and not self.badge_task.done():
+            self.badges_pending = True
+            self.force_pending |= force
+            return
+        self.badge_task = self.entry.async_create_background_task(
+            self.hass, self._refresh_badges(force), "Sports Centre badge refresh")
+
+    def _publish_badges(self):
+        if self.data is not None:
+            updated = self.badges.project(self.cache)
+            if updated != self.data:
+                # A badge update must not reset the scoreboard polling interval.
+                self.data = updated
+                self.async_update_listeners()
+
+    async def _refresh_badges(self, force):
+        try:
+            while True:
+                snapshot = dict(self.cache)
+                await self.badges.refresh(snapshot, self.entry.options.get("sportsdb_key", ""),
+                                          force, self._publish_badges)
+                self._publish_badges()
+                if not self.badges_pending:
+                    break
+                self.badges_pending = False
+                force = self.force_pending
+                self.force_pending = False
+        except Exception as exc:
+            _LOGGER.warning("Badge refresh failed (%s). Score polling continues.", type(exc).__name__)

@@ -2,7 +2,7 @@
 
 A personal live sports dashboard with competition-wide football and NHL scores, rotating scoreboard, scrolling headlines, and match events. No separate server or paid API key needed.
 
-**Version 0.3.1 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 0.3.2 — early prototype.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -20,9 +20,9 @@ A personal live sports dashboard with competition-wide football and NHL scores, 
 3. Add this GitHub repository to HACS as an Integration and download. If HACS asks to replace the old files, confirm after backing up. If HACS refuses because files already exist, rename only `custom_components/sports_centre` to a backup directory **outside** custom_components, then download via HACS. Do not delete your config entry.
 4. Restart Home Assistant and hard refresh your browser (Ctrl+F5). Your existing dashboard YAML and integration settings remain unchanged. The old JS file in /config/www is no longer used; you can remove it once the migration is working.
 
-## Updating from 0.2.0 or 0.3.0
+## Updating from earlier versions
 
-In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Choose the default branch (main) for v0.3.1 if no release is listed. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Choose the default branch (main) for v0.3.2 if no release is listed. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
 
 ## Matchday controls
 
@@ -46,7 +46,19 @@ Use the exact displayed team names. The existing `rotation_seconds` still contro
 
 ## Club badges
 
-The card tries the supplied badge, alternate artwork and ESPN’s soccer image by numeric team ID. If none loads, a shield shows the club abbreviation. To use your own images, place them in Home Assistant’s `/config/www/badges/` folder and add this optional setting alongside `page_size`. Match the displayed names exactly. Overrides take priority and can also use HTTPS URLs.
+Home Assistant downloads team and competition artwork in the background and shares it across dashboards. The first load can show abbreviations while images download. Scores continue polling independently. Home Assistant needs HTTPS access to ESPN’s image CDN and NHL assets. The integration tries the supplied badge, alternate artwork and ESPN’s soccer image by team ID.
+
+The cache lives in `sports_centre_badges.sqlite3` in the Home Assistant configuration directory. During feed updates it checks successful downloads after 30 days, retries failures after 24 hours, keeps the last working image during outages and prunes entries unused for 90 days. The images are public to anyone with their local content URLs. Each download is limited to 1 MiB. Cached artwork still needs a fixture to display.
+
+To recheck all current badges, open **Developer tools → Actions** and run **Sports Centre → Refresh badges** (`sports_centre.refresh_badges`) as an administrator. Downloads run in the background.
+
+### Optional TheSportsDB lookup
+
+If primary team images fail, Sports Centre can search TheSportsDB for an exact club and sport match. To enable it, check that your plan allows personal caching, then enter your own v1 API key under **Settings → Devices & services → Sports Centre → Configure**. Run **Refresh badges** afterwards. The key is stored in the Home Assistant config entry. Team names are sent to TheSportsDB only when enabled. Allow HTTPS access to www.thesportsdb.com and its image hosts. Lookup starts are spaced at least three seconds apart. Coverage varies, including for Tamworth and Kidderminster Harriers. Removing the key stops future lookups after any running batch finishes. Existing images expire normally.
+
+### Manual overrides
+
+Manual overrides bypass the automatic cache. If none loads, a shield shows the club abbreviation. To use your own images, place them in Home Assistant’s `/config/www/badges/` folder and add this optional setting alongside `page_size`. Match the displayed names exactly. Overrides take priority and can also use HTTPS URLs.
 
 ```yaml
 badge_overrides:
@@ -104,6 +116,8 @@ The bundled card is served without secrets; no tokens, credentials or personal d
 
 [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/callumrollinson18-sudo/ha-sports-centre/issues)
 
-Tests: `python -m unittest discover -s tests`; JS syntax: `node --check custom_components/sports_centre/www/sports-centre-card.js`. The tests use synthetic feed fixtures and do not require a running Home Assistant instance.
+Tests require aiohttp and Pillow (both included in Home Assistant Core). Run `python -m unittest discover -s tests`; JS syntax: `node --check custom_components/sports_centre/www/sports-centre-card.js`. The tests use synthetic feed fixtures and do not require a running Home Assistant instance.
 
 Optional frontend regression checks with Python Playwright and Chromium installed run via `python tests/card_smoke.py`.
+
+Run `PYTHONPATH=. python tests/ha_badges_smoke.py` with Home Assistant Core 2025.1.4 for the coordinator and action checks with simulated feeds.

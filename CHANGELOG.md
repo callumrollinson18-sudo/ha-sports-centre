@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+- Cache team and competition badges in Home Assistant across devices and restarts.
+- Refresh after 30 days, retry failures after one day, retain working artwork on errors and prune after 90 unused days.
+- Add an admin refresh action and optional TheSportsDB lookup for missing team badges.
+
 ## 0.3.1
 - Try alternate football badges and support optional card overrides. Show a club abbreviation when artwork is unavailable (issue #1).
 

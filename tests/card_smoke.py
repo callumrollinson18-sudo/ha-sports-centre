@@ -96,6 +96,20 @@ with sync_playwright() as engine:
         Tamworth:"/local/tam/badge.svg",Kidderminster:"/local/kid/badge.svg"}})""")
     page.wait_for_function("""() => [...card.shadowRoot.querySelectorAll('img')]
         .filter(i=>i.naturalWidth===24 && i.src.includes('/local/')).length===6""", timeout=3000)
+    # The same local digest must work for competition and team images.
+    digest = "/sports_centre_badges/" + "a" * 64
+    page.route("**" + digest, lambda route: route.fulfill(
+        content_type="image/svg+xml",
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'))
+    page.evaluate("""url => {
+        card.setConfig({});
+        const match = {id:"local",league:"eng.5",league_logo:url,sport:"football",state:"live",
+          home:{name:"Tamworth",logo:url,score:0},away:{name:"Kidderminster",logo:url,score:1}};
+        card.hass={states:{local:{entity_id:"local",last_updated:3,
+          attributes:{sports_centre:true,competition:"eng.5",matches:[match]}}}};
+    }""", digest)
+    page.wait_for_function("""() => [...card.shadowRoot.querySelectorAll('img')]
+        .filter(i=>i.naturalWidth===32).length===9""", timeout=3000)
     assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

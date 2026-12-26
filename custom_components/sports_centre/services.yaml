@@ -1,0 +1,3 @@
+refresh_badges:
+  name: Refresh badges
+  description: Recheck team and competition artwork for current fixtures in the background. Keep cached images if the provider is unavailable.
