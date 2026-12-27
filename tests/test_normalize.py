@@ -114,6 +114,24 @@ class TestNormalize(unittest.TestCase):
         game["gameState"] = "OFF"
         self.assertNotIn("strength", current())
 
+    def test_extra_sports(self):
+        for league, sport, status in (("nba", "basketball", "4:10 - 4th"),
+                                      ("wnba", "basketball", "Halftime"),
+                                      ("nfl", "american_football", "8:00 - 2nd"),
+                                      ("mlb", "baseball", "Top 7th")):
+            with self.subTest(league=league):
+                event = football_event()
+                game = event["competitions"][0]
+                game["status"]["type"]["shortDetail"] = status
+                game["competitors"][0]["score"] = "112"
+                game["competitors"].reverse()
+                m = mod.espn_matches({"events": [event]}, league, sport=sport)[0]
+                self.assertEqual((m["sport"], m["status"], m["home"]["score"]), (sport, status, 112))
+                self.assertEqual(m["home"]["badge_id"], league + ":1")
+                self.assertFalse(m["home"]["logo"])
+                self.assertNotIn("red_cards", m["home"])
+                self.assertEqual(m["events"], [])
+
     def test_empty(self):
         self.assertEqual(mod.espn_matches({"events":[]}, "eng.1"),[])
         self.assertEqual(mod.nhl_matches({"games":[]}),[])

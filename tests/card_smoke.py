@@ -151,6 +151,52 @@ with sync_playwright() as engine:
         page.locator(f'[aria-controls="{section}"]').click()
         assert page.locator("#"+section).is_visible()
     assert not page.locator(".indicator,.dismissal,.situation").count()
+    page.evaluate("""() => {
+      window.multi=points=>{
+        const states={};
+        for(const [league,sport,title,status] of [
+          ["nba","basketball","Basketball","4:10 - 4th"],
+          ["wnba","basketball","Basketball","Halftime"],
+          ["mlb","baseball","Baseball","Top 7th"],
+          ["nfl","american_football","American football","3:21 - 2nd"]]){
+          const game={id:league,sport,league,state:"live",status,
+            home:{name:"Home",score:points},away:{name:"Visitors",score:110}};
+          states[league]={entity_id:league,last_updated:points,attributes:{
+            sports_centre:true,competition:league,competition_name:league.toUpperCase(),
+            sport,sport_name:title,matches:[game]}};
+        }
+        card.hass={states};
+      };
+      multi(112);
+    }""")
+    assert page.locator(".tab").count() == 4
+    page.locator("[data-filter=basketball]").click()
+    assert page.locator(".match").count() == 2
+    page.locator("select").select_option("nba")
+    page.evaluate("multi(115)")
+    assert not banner.inner_text()
+    assert "115" in hero.inner_text() and "4:10 - 4th" in hero.inner_text()
+    assert page.locator(".match").count() == 1
+    page.locator("[data-filter=baseball]").click()
+    assert "Top 7th" in hero.inner_text()
+    assert page.locator(".shell,.tabs,.hero,.match").evaluate_all(
+        "nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)")
+    page.locator("[data-filter=american_football]").click()
+    assert "3:21 - 2nd" in hero.inner_text()
+    page.evaluate("""() => {
+      const m={id:"cricket:1",sport:"cricket",league:"cricket",status:"Day 3",state:"live",
+        home:{name:"England",score:"250/10"},away:{name:"Australia",score:"61/0"},
+        innings:["Australia 300/10","England 250/10","Australia 61/0 (11.5 ov)"]};
+      card.hass={states:{c:{entity_id:"c",last_updated:1,attributes:{competition:"cricket",
+          sport:"cricket",sport_name:"Cricket",competition_name:"Current matches",
+          sports_centre:true,matches:[m]}}}};
+    }""")
+    page.locator("[data-filter=cricket]").click()
+    assert "250/10" in hero.inner_text()
+    assert page.locator(".innings").count() == 3
+    assert "11.5 ov" in page.locator(".match").inner_text()
+    assert page.locator(".shell,.hero,.match").evaluate_all(
+        "nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)")
     assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

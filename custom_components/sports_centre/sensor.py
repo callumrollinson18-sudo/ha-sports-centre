@@ -1,7 +1,7 @@
 """Sports Centre sensors."""
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import LEAGUES
+from .const import LEAGUES, SPORTS, SPORT_NAMES
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
@@ -28,6 +28,8 @@ class SportsSensor(CoordinatorEntity, SensorEntity):
         data = self.coordinator.data.get(self.key, {})
         return {
             "sports_centre": True,
+            "sport": SPORTS.get(self.key),
+            "sport_name": SPORT_NAMES.get(SPORTS.get(self.key)),
             "competition": self.key,
             "competition_name": LEAGUES.get(self.key, "Headlines"),
             **data,

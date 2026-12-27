@@ -16,7 +16,7 @@ from PIL import Image
 DAY = 86400
 PREFIX = "/sports_centre_badges/"
 NHL_LOGO = "https://assets.nhle.com/logos/nhl/svg/NHL_light.svg"
-HOSTS = {"a.espncdn.com", "a1.espncdn.com", "a2.espncdn.com", "a3.espncdn.com",
+HOSTS = {"images.cricketdata.org", "media.api-sports.io", "a.espncdn.com", "a1.espncdn.com", "a2.espncdn.com", "a3.espncdn.com",
          "a4.espncdn.com", "assets.nhle.com", "www.thesportsdb.com",
          "r2.thesportsdb.com", "images.thesportsdb.com"}
 ALIASES = {"tamworth": "Tamworth", "tamworth fc": "Tamworth",
@@ -58,7 +58,8 @@ def team_badge(payload, name, sport):
     def clean(value):
         return re.sub(r"\s+f\.?c\.?$", "", str(value).casefold().strip())
 
-    expected = "Ice Hockey" if sport == "nhl" else "Soccer"
+    expected = {"nhl": "Ice Hockey", "football": "Soccer", "basketball": "Basketball",
+                "baseball": "Baseball", "american_football": "American Football", "cricket": "Cricket", "rugby_union": "Rugby"}.get(sport)
     teams = payload.get("teams") or []
     matches = [t for t in teams if isinstance(t, dict) and t.get("strSport") == expected
                and clean(lookup_name(name)) == clean(t.get("strTeam"))]

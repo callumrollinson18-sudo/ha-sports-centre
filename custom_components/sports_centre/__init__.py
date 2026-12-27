@@ -42,6 +42,7 @@ async def async_setup_entry(hass, entry):
     entry.runtime_data = coordinator
     hass.data[DOMAIN]['coordinator'] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_reload))
     add_extra_js_url(hass, SCRIPT_URL)
     return True
 
@@ -52,3 +53,7 @@ async def async_unload_entry(hass, entry):
         remove_extra_js_url(hass, SCRIPT_URL)
         return True
     return False
+
+
+async def _reload(hass, entry):
+    await hass.config_entries.async_reload(entry.entry_id)

@@ -21,32 +21,34 @@ def localized(value):
         return value.get("default", "")
     return as_text(value)
 
-def espn_badges(team):
+def espn_badges(team, soccer=True):
     """Prefer feed artwork, then try ESPN's standard soccer badge by team ID."""
     links = [team.get("logo")]
     logos = team.get("logos")
     if isinstance(logos, list):
         links.extend(item.get("href") for item in logos if isinstance(item, dict))
     ident = str(team.get("id", ""))
-    if ident.isascii() and ident.isdecimal():
+    if soccer and ident.isascii() and ident.isdecimal():
         links.append(f"https://a.espncdn.com/i/teamlogos/soccer/500/{ident}.png")
     return list(dict.fromkeys(url for url in links if isinstance(url, str) and url.startswith("https://")))
 
 
-def espn_team(comp):
+def espn_team(comp, namespace=""):
     t = comp.get("team") or {}
-    badges = espn_badges(t)
+    badges = espn_badges(t, soccer=not namespace)
+    # Full names distinguish teams with shared nicknames across US leagues.
+    preferred = t.get("displayName") if namespace else t.get("shortDisplayName")
     return {
-        "name": t.get("shortDisplayName") or t.get("displayName") or t.get("name") or "TBD",
+        "name": preferred or t.get("shortDisplayName") or t.get("displayName") or t.get("name") or "TBD",
         "short": t.get("abbreviation") or t.get("shortDisplayName") or "TBD",
-        "badge_id": str(t.get("id") or ""),
+        "badge_id": namespace + str(t.get("id") or "") if t.get("id") else "",
         "logo": badges[0] if badges else "",
         "alternate_logos": badges[1:],
         "color": t.get("color") or "",
         "score": score(comp.get("score")),
     }
 
-def espn_matches(payload, league, previous=None):
+def espn_matches(payload, league, previous=None, *, sport="football"):
     competitions = payload.get("leagues") or []
     logos = (competitions[0].get("logos") or []) if competitions else []
     league_logo = next((item["href"] for item in logos if isinstance(item, dict) and item.get("href")), "")
@@ -66,13 +68,16 @@ def espn_matches(payload, league, previous=None):
         state = {"pre": "scheduled", "in": "live", "post": "final"}.get(raw_state, "other")
         if any(x in status_name for x in ("POSTPONED", "CANCELED", "CANCELLED", "SUSPENDED", "ABANDONED")):
             state = "other"
-        home, away = espn_team(sides["home"]), espn_team(sides["away"])
+        soccer = sport == "football"
+        namespace = "" if soccer else league + ":"
+        home, away = (espn_team(sides[side], namespace) for side in ("home", "away"))
         if state == "scheduled":
             home["score"] = away["score"] = None
         match_id = "espn:" + league + ":" + str(event.get("id", game.get("id", "")))
         events = []
         dismissals = {"home": set(), "away": set()}
-        for detail in game.get("details") or []:
+        details = game.get("details") if soccer else None
+        for detail in details or []:
             if not isinstance(detail, dict):
                 continue
             kind = detail.get("type") or {}
@@ -104,7 +109,7 @@ def espn_matches(payload, league, previous=None):
                 dismissals[side].add(ident)
             key = ":".join(map(str, [match_id, detail.get("id") or kind.get("id") or kind_name, clock, team, player]))
             events.append({"id": key, "kind": kind_name, "clock": clock, "player": player, "team": team, "match_id": match_id})
-        if state == "live":
+        if soccer and state == "live":
             for side, team in (("home", home), ("away", away)):
                 counts = [len(dismissals[side])]
                 for stat in sides[side].get("statistics") or []:
@@ -116,7 +121,7 @@ def espn_matches(payload, league, previous=None):
                     counts.append(old.get(side, {}).get("red_cards", 0))
                 team["red_cards"] = max(counts)
         matches.append({
-            "id": match_id, "league": league, "sport": "football",
+            "id": match_id, "league": league, "sport": sport,
             "league_logo": league_logo,
             "start": event.get("date") or game.get("date") or "",
             "state": state,

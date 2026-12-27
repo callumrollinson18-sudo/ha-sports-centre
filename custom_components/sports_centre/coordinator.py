@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
+from itertools import zip_longest
 from time import monotonic
 import xml.etree.ElementTree as ET
 
@@ -9,7 +10,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from aiohttp import ClientResponseError
 
-from .const import DOMAIN, LEAGUES, CONF_LEAGUES, CONF_NEWS
+from .account_feeds import cricket_matches, rugby_matches
+from .const import ACCOUNT_FEEDS, DOMAIN, DEFAULT_LEAGUES, SPORTS, EXTRA_LEAGUES, CONF_LEAGUES, CONF_NEWS
 from .normalize import espn_matches, nhl_matches, parse_time
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,15 +23,18 @@ def public_match(match):
 
 class SportsCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=15 if "nhl" in entry.data.get(CONF_LEAGUES, LEAGUES) else 30), always_update=False)
+        settings = {**entry.data, **entry.options}
+        self.keys = list(dict.fromkeys(settings.get(CONF_LEAGUES, DEFAULT_LEAGUES)))
+        interval = 15 if "nhl" in self.keys else 30
+        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=interval),
+                         always_update=False)
         self.entry = entry
         self.badges = hass.data[DOMAIN]["badges"]
         self.badge_task = None
         self.badges_pending = False
         self.force_pending = False
         self.session = async_get_clientsession(hass)
-        self.keys = list(entry.data.get(CONF_LEAGUES, LEAGUES))
-        if entry.data.get(CONF_NEWS, True):
+        if settings.get(CONF_NEWS, True) and any(k not in ACCOUNT_FEEDS for k in self.keys):
             self.keys.append("news")
         self.cache = {}
         self.next_due = {}
@@ -63,6 +68,38 @@ class SportsCoordinator(DataUpdateCoordinator):
             raise ValueError("Missing ESPN events")
         return espn_matches(payload, key, self.previous.get(key))
 
+    async def _account_scores(self, key):
+        token = self.entry.options[ACCOUNT_FEEDS[key]]
+        if key == "cricket":
+            url = "https://api.cricapi.com/v1/currentMatches"
+            params = {"apikey": token, "offset": 0}
+            headers = {}
+            parse = cricket_matches
+        else:
+            url = "https://v1.rugby.api-sports.io/games"
+            params = {"date": datetime.now(timezone.utc).date().isoformat()}
+            headers = {"x-apisports-key": token}
+            parse = rugby_matches
+        async with self.sem, asyncio.timeout(18):
+            async with self.session.get(url, params=params, headers=headers, allow_redirects=False) as response:
+                if response.status != 200:
+                    response.raise_for_status()
+                    raise ValueError("Redirect refused")
+                return parse(await response.json(content_type=None))
+
+    async def _scoreboard(self, key):
+        if key in ACCOUNT_FEEDS:
+            return await self._account_scores(key)
+        if key == "nhl":
+            return await self._nhl()
+        if key not in EXTRA_LEAGUES:
+            return await self._football(key)
+        sport, category, _ = EXTRA_LEAGUES[key]
+        payload = await self._get(f"{ESPN}/{category}/{key}/scoreboard", scoreboard=True)
+        if not isinstance(payload.get("events"), list):
+            raise ValueError("Missing ESPN events")
+        return espn_matches(payload, key, sport=sport)
+
     async def _nhl(self):
         payload = await self._get(f"{NHL}/score/now")
         if "games" not in payload:
@@ -81,24 +118,40 @@ class SportsCoordinator(DataUpdateCoordinator):
             raw = await self._get("https://feeds.bbci.co.uk/sport/football/rss.xml", xml=True)
             root = await asyncio.to_thread(ET.fromstring, raw)
             return [{"title": item.findtext("title", ""), "source": "BBC Football", "url": item.findtext("link", "")} for item in root.findall("./channel/item")[:10]]
-        async def espn():
-            data = await self._get(f"{ESPN}/hockey/nhl/news")
+        async def espn(path, source):
+            data = await self._get(f"{ESPN}/{path}/news")
             if "articles" not in data:
                 raise ValueError("Missing news articles")
-            return [{"title": a.get("headline", ""), "source": "ESPN NHL", "url": (((a.get("links") or {}).get("web") or {}).get("href", ""))} for a in data["articles"][:10]]
-        result = await asyncio.gather(bbc(), espn(), return_exceptions=True)
+            return [{"title": a.get("headline", ""), "source": source,
+                     "url": (((a.get("links") or {}).get("web") or {}).get("href", ""))}
+                    for a in data["articles"][:10]]
+
+        feeds = {}
+        for key in self.keys:
+            if key == "news" or key in ACCOUNT_FEEDS:
+                continue
+            sport = SPORTS[key]
+            if sport == "football":
+                if "BBC Football" not in feeds:
+                    feeds["BBC Football"] = (sport, bbc())
+            else:
+                path = "hockey/nhl" if key == "nhl" else f"{EXTRA_LEAGUES[key][1]}/{key}"
+                source = "ESPN " + key.upper()
+                feeds[source] = (sport, espn(path, source))
+        result = await asyncio.gather(*(task for _, task in feeds.values()), return_exceptions=True)
         if all(isinstance(v, Exception) for v in result):
-            raise ValueError("Both headline feeds failed")
+            raise ValueError("Selected headline feeds failed")
         older = self.cache.get("news", {}).get("headlines", [])
-        headlines = []
+        groups = []
         errors = []
-        sources = ["BBC Football", "ESPN NHL"]
-        for source, feed in zip(sources, result):
+        for source, feed in zip(feeds, result):
             if isinstance(feed, Exception):
                 errors.append(source)
-                headlines.extend(x for x in older if x.get("source") == source)
+                groups.append([x for x in older if x.get("source") == source])
             else:
-                headlines.extend(x for x in feed if x.get("title"))
+                groups.append([dict(x, sport=feeds[source][0]) for x in feed if x.get("title")])
+        # Share the ticker's limited slots across all selected sources.
+        headlines = [item for row in zip_longest(*groups) for item in row if item]
         return headlines, errors
 
     def _events(self, key, matches, stamp):
@@ -153,12 +206,13 @@ class SportsCoordinator(DataUpdateCoordinator):
                 self.cache[key] = {"headlines": news, "updated": stamp, "stale": bool(errors), "error": ", ".join(errors)}
                 delay = 600
             else:
-                games = await (self._nhl() if key == "nhl" else self._football(key))
+                games = await self._scoreboard(key)
                 live = sum(m["state"] == "live" for m in games)
                 now = datetime.now(timezone.utc)
                 imminent = any(m["state"] == "scheduled" and (start := parse_time(m["start"])) and -timedelta(minutes=15) <= start - now <= timedelta(minutes=15) for m in games)
                 stamp = now.isoformat()
-                events = self._events(key, games, stamp)
+                # Cricket scores describe individual innings, not cumulative points.
+                events = [] if key == "cricket" else self._events(key, games, stamp)
                 self.cache[key] = {
                     "matches": [public_match(m) for m in games],
                     "events": events, "live": live, "updated": stamp, "stale": False, "error": "",
@@ -171,12 +225,24 @@ class SportsCoordinator(DataUpdateCoordinator):
         except Exception as exc:
             old = self.cache.get(key, {})
             # Expose useful diagnostics, without leaking request headers or responses.
-            error = f"HTTP {exc.status}" if isinstance(exc, ClientResponseError) else f"{type(exc).__name__}: {str(exc)[:160]}"
+            if isinstance(exc, ClientResponseError):
+                error = f"HTTP {exc.status}"
+            elif key in ACCOUNT_FEEDS:
+                # Exceptions may contain the API key in a URL or response body.
+                error = "Check provider access, API key and quota"
+            else:
+                error = f"{type(exc).__name__}: {str(exc)[:160]}"
             if old.get("error") != error:
                 _LOGGER.warning("Sports Centre feed %s failed: %s", key, error)
             self.cache[key] = {**old, "stale": True, "error": error}
             delay = 900 if isinstance(exc, ClientResponseError) and exc.status == 429 else 300 if isinstance(exc, ClientResponseError) and exc.status == 403 else 180
             self.next_due[key] = monotonic() + delay
+
+        finally:
+            if key in ACCOUNT_FEEDS:
+                # Respect small quotas even when a provider returns an HTTP 200 error.
+                delay = 3600 if self.cache.get(key, {}).get("stale") else 1800
+                self.next_due[key] = monotonic() + delay
 
     async def _async_update_data(self):
         due = [k for k in self.keys if monotonic() >= self.next_due.get(k, 0)]

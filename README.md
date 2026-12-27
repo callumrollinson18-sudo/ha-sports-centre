@@ -1,8 +1,8 @@
 # Sports Centre for Home Assistant
 
-A personal live sports dashboard with competition-wide football and NHL scores, rotating scoreboard, scrolling headlines, and match events. No separate server or paid API key needed.
+A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scores, rotating scoreboard, scrolling headlines, and match events. The default sports require no account. Optional cricket and rugby union feeds require provider keys.
 
-**Version 1.0.0.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 1.1.0.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -22,7 +22,37 @@ A personal live sports dashboard with competition-wide football and NHL scores, 
 
 ## Updating from earlier versions
 
-In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Select v1.0.0. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Select the latest published version. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+
+## Choose sports and competitions
+
+In v1.1.0, open **Settings → Devices & services → Sports Centre → Configure**. Tick individual leagues, keep at least one selected and submit. Home Assistant reloads the integration. New installations have the same selector during setup. Upgrading preserves your previous choices.
+
+The card builds sport tabs from the selected sensors. Use **Basketball** and the competition dropdown to switch between NBA and WNBA. If your YAML explicitly restricts `entities`, add the new sensors to that list. The default dashboard discovers them automatically.
+
+These optional ESPN Site API feeds need no score API key. The routes follow the [unofficial ESPN client](https://www.npmjs.com/package/@alex-kaffetzakis/espn-api). Free access has no uptime guarantee. The four new feeds have been tested with simulated responses only.
+
+| Sport | Competition and scoreboard | Display |
+| --- | --- | --- |
+| Basketball | [NBA](https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard) and [WNBA](https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard) | Points and quarter |
+| American football | [NFL](https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard) | Points and quarter |
+| Baseball | [MLB](https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard) | Runs and inning |
+
+Quarter, inning and clock text follow the provider. Off-season scoreboards can be empty. Score increases appear in the event list. Goal banners remain specific to football and NHL.
+
+### Optional accounts
+
+Select a feed during setup or in **Settings → Devices & services → Sports Centre → Configure** and enter the corresponding key in its masked field. Leave all key fields blank if you only use ESPN and NHL scores.
+
+| Selection | Get a key | Coverage |
+| --- | --- | --- |
+| Cricket | [CricketData](https://cricketdata.org/) | First page of current matches, including available innings, wickets and overs. The main score shows each side’s latest matched innings. |
+| Rugby union | [API-Sports dashboard](https://dashboard.api-sports.io/register) | Enable Rugby on your account. Games for the current UTC date, across competitions the provider returns. |
+| Alternative badges | [TheSportsDB](https://www.thesportsdb.com/api.php) | Optional v1 badge lookup, independent of the score feeds. |
+
+Cricket and rugby union are experimental. Check free plan availability, competition coverage and delays before signing up. The two feeds provide periodic snapshots without headlines. Each makes about 48 requests per day in continuous operation, with an hour between retries after failures. Reloads and restarts trigger additional requests. The endpoints and current free plans have not been verified live.
+
+Home Assistant stores keys in the integration’s options. Protect configuration backups. A blank field keeps a saved key. Deselect a score feed and save to remove its key. Use the separate removal checkbox for TheSportsDB. A missing key blocks setup only for its selected sport. Provider access is checked on the first refresh. CricketData receives the key as a query parameter over HTTPS, so redact request URLs before sharing network logs.
 
 ## Live indicators and sections
 
@@ -104,10 +134,10 @@ rotation_seconds: 12
 
 - Football: Premier League, Championship, League One, League Two, National League, FA Cup, Carabao Cup, Champions League and Europa League.
 - NHL: live scores and next available schedule if current scoreboard is empty.
-- Live NHL scores poll about every 15 seconds and football about once per minute; imminent kickoffs every minute; quieter competitions and headlines every 10 minutes. Failed feeds back off and retain last known data in memory.
+- Live NHL scores poll about every 15 seconds and live ESPN scoreboards about once per minute; imminent kickoffs every minute; quieter competitions and headlines every 10 minutes. Failed feeds back off and retain last known data in memory.
 - England/London display timezone, recent events and score change highlights. Events vary with upstream coverage; NHL indicators use the scoreboard situation, without individual penalty histories or full play-by-play.
 - Right-hand scoreboard auto-rotates through leagues and pages. Main list prioritises live games and today's fixtures/results.
-- BBC Football and ESPN NHL headlines; feeds attributed in the ticker.
+- BBC Football and selected ESPN league headlines; feeds attributed in the ticker.
 
 ## Troubleshooting
 
@@ -120,7 +150,7 @@ The bundled card is served without secrets; no tokens, credentials or personal d
 ## Source endpoints
 - ESPN football: `https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/scoreboard`
 - NHL: `https://api-web.nhle.com/v1/score/now`
-- Headlines: BBC Football RSS and ESPN NHL news.
+- Headlines: BBC Football RSS and ESPN league news at the corresponding ESPN score URL with `news` in place of `scoreboard` (NHL uses `hockey/nhl/news`).
 
 [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/callumrollinson18-sudo/ha-sports-centre/issues)
 

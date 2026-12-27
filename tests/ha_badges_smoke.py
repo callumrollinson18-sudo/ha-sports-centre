@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from custom_components import sports_centre as sc
 from custom_components.sports_centre.badges import PREFIX
 from custom_components.sports_centre.badge_view import BadgeView
-from custom_components.sports_centre.config_flow import BadgeOptionsFlow
+from custom_components.sports_centre.config_flow import SportsOptionsFlow, SportsCentreConfigFlow
 
 
 async def main():
@@ -25,8 +25,83 @@ async def main():
             coordinator = sc.SportsCoordinator(hass, entry)
         hass.data[sc.DOMAIN]["coordinator"] = coordinator
         cache = coordinator.badges
-        form = await BadgeOptionsFlow().async_step_init()
-        assert form["step_id"] == "init"
+        # An existing installation keeps its choices until Configure is saved.
+        flow = SportsOptionsFlow()
+        flow.hass = hass
+        flow.handler = entry.entry_id
+        hass.config_entries = Mock()
+        hass.config_entries.async_get_known_entry.return_value = entry
+        form = await flow.async_step_init()
+        assert form["data_schema"]({})["leagues"] == ["eng.5"]
+        invalid = await flow.async_step_init({"leagues": [], "news": False})
+        assert invalid["errors"] == {"leagues": "empty"}
+        selected = ["nba", "wnba", "nfl", "mlb"]
+        submission = form["data_schema"]({"leagues": selected, "news": True})
+        options = (await flow.async_step_init(submission))["data"]
+        assert options["leagues"] == selected
+        schema = SportsCentreConfigFlow._schema({})
+        assert not set(selected).intersection(schema({})["leagues"])
+        assert schema({"leagues": selected})["leagues"] == selected
+        requested = {"leagues": ["cricket", "rugby"], "news": True}
+        errors = (await flow.async_step_init(requested))["errors"]
+        assert errors == {"cricapi_key": "need_cricket", "rugby_key": "need_rugby"}
+        keys = {"cricapi_key": "example-cricket", "rugby_key": "example-rugby"}
+        submitted = schema({**requested, **keys})
+        setup = SportsCentreConfigFlow()
+        setup.async_set_unique_id = AsyncMock()
+        setup._abort_if_unique_id_configured = Mock()
+        setup.hass = hass
+        setup.context = {"source": "user"}
+        created = await setup.async_step_user(submitted)
+        assert created["options"] == keys and created["data"] == requested
+        saved = (await flow.async_step_init(submitted))["data"]
+        hass.config_entries.async_get_known_entry.return_value = Mock(data=entry.data, options=saved)
+        assert (await flow.async_step_init(requested))["data"] == saved
+        removed = (await flow.async_step_init({"leagues":["nhl"], "news":False}))["data"]
+        assert not keys.keys() & removed.keys()
+        session = Mock()
+        response = AsyncMock(status=200)
+        session.get.return_value.__aenter__ = AsyncMock(return_value=response)
+        session.get.return_value.__aexit__ = AsyncMock(return_value=False)
+        with patch.object(sc.coordinator, "async_get_clientsession", return_value=session):
+            account = sc.SportsCoordinator(hass, Mock(data=entry.data, options=saved))
+        assert account.keys == ["cricket", "rugby"]
+        for sport, body in [("rugby", {"response":[]}), ("cricket", {"data":[], "status":"success"})]:
+            response.json.return_value = body
+            await account._refresh_key(sport)
+            assert not account.cache[sport]["stale"]
+            assert account.next_due[sport] - sc.coordinator.monotonic() > 1790
+            kwargs = session.get.call_args.kwargs
+            assert kwargs["allow_redirects"] is False
+            if sport == "rugby":
+                assert kwargs["headers"]["x-apisports-key"] == keys["rugby_key"]
+            else:
+                assert kwargs["params"]["apikey"] == keys["cricapi_key"]
+        response.json.side_effect = ValueError("example-cricket")
+        with patch.object(sc.coordinator._LOGGER, "warning") as warning:
+            await account._refresh_key("cricket")
+            assert "example-cricket" not in str(warning.call_args)
+        assert "example-cricket" not in str(account.cache)
+        assert account.cache["cricket"]["stale"]
+        assert account.next_due["cricket"] - sc.coordinator.monotonic() > 3590
+        configured = Mock(data=entry.data, options=options)
+        with patch.object(sc.coordinator, "async_get_clientsession"):
+            multi = sc.SportsCoordinator(hass, configured)
+        assert multi.keys == selected + ["news"]
+        multi._get = AsyncMock(return_value={"events": []})
+        for key in selected:
+            await multi._refresh_key(key)
+            assert multi.cache[key]["matches"] == [] and not multi.cache[key]["stale"]
+        paths = ["basketball/nba", "basketball/wnba", "football/nfl", "baseball/mlb"]
+        assert [c.args[0] for c in multi._get.await_args_list] == [
+            f"{sc.coordinator.ESPN}/{path}/scoreboard" for path in paths]
+        multi._get = AsyncMock(return_value={"articles": [{"headline": "Example"}]})
+        news, errors = await multi._news()
+        assert not errors and len(news) == 4
+        assert {n["sport"] for n in news} == {"basketball", "american_football", "baseball"}
+        hass.config_entries.async_reload = AsyncMock()
+        await sc._reload(hass, entry)
+        hass.config_entries.async_reload.assert_awaited_once_with(entry.entry_id)
         raw = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>'
         cache._get = AsyncMock(return_value=raw)
         team = {"name": "Tamworth", "logo": "https://a.espncdn.com/example.png", "score": 1}

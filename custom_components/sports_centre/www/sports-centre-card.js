@@ -1,4 +1,4 @@
-/* Sports Centre v1.0.0 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.1.0 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -115,7 +115,7 @@
 .header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:20px 24px;border-bottom:1px solid var(--line);background:#142033}
 .brand{font-size:clamp(22px,2.2vw,32px);font-weight:800;letter-spacing:-.045em;margin:0;line-height:1}
 .strap{color:var(--muted);font-size:12px;margin-top:6px}
-.tabs{display:flex;gap:4px;background:#0e1825;border:1px solid var(--line);border-radius:9px;padding:3px;margin-left:auto}
+.tabs{display:flex;flex-wrap:wrap;max-width:100%;gap:4px;background:#0e1825;border:1px solid var(--line);border-radius:9px;padding:3px;margin-left:auto}
 .tab{border:0;background:none;padding:8px 14px;border-radius:6px;color:var(--muted);font-weight:650;font-size:13px}
 .tab.active{background:var(--surface2);color:var(--ink)}
 .clock{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -195,10 +195,19 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 .team:has(.indicator),.team:has(.dismissal){flex-wrap:wrap;row-gap:3px}
 .team:has(.indicator) span,.team:has(.dismissal) span{max-width:100%}
 @media(max-width:520px){.sections{padding:0 8px 8px}.sections button{flex:1;padding:7px 3px}.match:has(.situation) .status{white-space:normal}}
+.match.multisport .status{white-space:normal;overflow-wrap:anywhere}
+.match.multisport .score{font-size:14px;padding-inline:4px}
+@media(max-width:520px){.multisport .hero-score{font-size:24px}.tabs .tab{padding:7px 9px}}
+.innings{grid-column:1/-1;font-size:12px;line-height:1.6;color:#bbd7ed;text-align:center;overflow-wrap:anywhere}
+.cricket .hero-status{max-width:145px;white-space:normal;overflow-wrap:anywhere}
+.hero .cricket .hero-score{font-size:clamp(18px,3vw,32px)}
+.match.cricket{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.match.cricket .status{grid-column:1/-1;text-align:center}
+.side-status{overflow-wrap:anywhere}
 </style>
 <section class="shell">
   <div class="header"><div><h2 class="brand"></h2><div class="strap"></div></div>
-    <div class="tabs"><button class="tab active" data-filter="all">All sports</button><button class="tab" data-filter="football">Football</button><button class="tab" data-filter="nhl">NHL</button></div>
+    <div class="tabs" role="group" aria-label="Filter by sport"></div>
     <div class="clock"></div><button class="full" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
   </div>
   <div class="controls">
@@ -229,11 +238,15 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._banner=$(".banner");
       this._league.onchange=this._live.onchange=()=>this._resetView();
       this._tv.onchange=()=>this._shell.classList.toggle("tv",this._tv.checked);
-      this.shadowRoot.querySelectorAll(".tab").forEach(btn=>btn.addEventListener("click",()=>{
-        this._filter=btn.dataset.filter; this._league.value="";this._options();
-        this.shadowRoot.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
+      this._tabs=$(".tabs");
+      this._tabs.onclick=event=>{
+        const btn=event.target.closest(".tab");
+        if(!btn)return;
+        this._filter=btn.dataset.filter;
+        this._league.value="";
+        this._options();
         this._resetView();
-      }));
+      };
       $(".side-next").addEventListener("click",()=>{this._sideIndex++;this._renderSidebar();});
       $(".full").addEventListener("click",async()=>{
         try {if(document.fullscreenElement) await document.exitFullscreen();else await this._shell.requestFullscreen();}catch{}
@@ -297,6 +310,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       if(signature===this._signature && this._hasRendered)return;
       this._signature=signature; this._hasRendered=true;
       this._sources=states.map(s=>s.attributes);
+      this._sportTabs();
       const previous=new Map(this._matches.map(m=>[m.id,m]));
       this._matches=this._sources.flatMap(s=>(s.matches||[]).map(m=>
         m.sport==="nhl"?{...m,observed:s.updated,pp_running:m.pp_running&&!s.stale}:m));
@@ -323,9 +337,38 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
         (!this._live.checked || m.state==="live");
     }
     _filtered(){return sorted(this._matches.filter(m=>this._accept(m)));}
+    _sourceSport(source){
+      return source.sport || source.matches?.[0]?.sport || (source.competition==="nhl"?"nhl":"football");
+    }
+    _sportTabs(){
+      const sports=new Map([["all","All sports"]]);
+      for(const source of this._sources){
+        if(!source.competition || source.competition==="news")continue;
+        const sport=this._sourceSport(source);
+        sports.set(sport,sport==="nhl"?"NHL":source.sport_name||"Football");
+      }
+      if(!sports.has(this._filter)){
+        this._filter="all";
+        this._league.value="";
+      }
+      const signature=JSON.stringify([...sports]);
+      if(signature===this._sportSignature)return;
+      this._sportSignature=signature;
+      this._tabs.replaceChildren();
+      for(const [sport,title] of sports){
+        const button=make("button","tab",title);
+        button.dataset.filter=sport;
+        this._tabs.append(button);
+      }
+    }
     _options(){
+      for(const button of this._tabs.children){
+        const active=button.dataset.filter===this._filter;
+        button.classList.toggle("active",active);
+        button.setAttribute("aria-pressed",String(active));
+      }
       const leagues=this._sources.filter(s=>s.competition && s.competition!=="news" &&
-        (this._filter==="all" || (s.competition==="nhl"?"nhl":"football")===this._filter));
+        (this._filter==="all" || this._sourceSport(s)===this._filter));
       const key=this._league.value;
       this._league.replaceChildren(new Option("All competitions",""));
       for(const s of leagues)this._league.add(new Option(s.competition_name,s.competition));
@@ -380,6 +423,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     _detectGoals(previous){
       if(this._config.goal_alerts===false)return;
       for(const m of this._matches){
+        if(!["football","nhl"].includes(m.sport))continue;
         const old=previous.get(m.id);
         if(!old || !this._accept(m) || !["live","final"].includes(m.state))continue;
         if(old.state!=="live" && !(old.state==="scheduled" && m.state==="live"))continue;
@@ -424,10 +468,17 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       return el;
     }
 
+    _innings(parent,m){
+      if(!m.innings?.length)return;
+      const summary=make("div","innings");
+      for(const line of m.innings)summary.append(make("div","",line));
+      parent.append(summary);
+    }
     _matchTime(m){
       if(m.state==="scheduled")return timeText(m.start);
-      if(m.state==="live")return m.sport==="nhl"?(m.status||m.clock||"LIVE"):(m.status||m.clock||"LIVE");
-      if(m.state==="final")return "FT";
+      if(m.sport==="cricket")return m.status||m.state;
+      if(m.state==="live")return m.status||m.clock||"LIVE";
+      if(m.state==="final")return ["football","nhl"].includes(m.sport)?"FT":m.status||"Final";
       return m.status||"—";
     }
     _team(team,cls){
@@ -482,7 +533,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._feature(games);
       this._renderMain(games); this._renderSidebar(); this._renderEvents(); this._renderTicker();
       const stale=this._sources.filter(s=>s.stale);
-      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name).join(", "):"";
+      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name+((s.competition==="cricket"||s.competition==="rugby")?" (check key and plan)":"")).join(", "):"";
     }
     _renderHero(m){
       this._hero.replaceChildren();
@@ -493,25 +544,29 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       };
       this._hero.style.setProperty("--home",colour(m.home,"#20629680"));
       this._hero.style.setProperty("--away",colour(m.away,"#13766780"));
+      this._hero.classList.toggle("multisport",!["football","nhl"].includes(m.sport));
       const top=make("div","hero-top");
-      top.append(this._leagueLabel(m,this._names[m.league]||m.league,"league"),
+      top.append(this._leagueLabel(m,m.tournament||this._names[m.league]||m.league,"league"),
         this._pinButton(make("button","pin",this._pin===m.id?"Unpin":"Pin"),m),make("span","",m.state==="live"?"LIVE":dateText(m.start)));
       const game=make("div","hero-game"+(this._flashIds.has(m.id)?" flash":""));const mid=make("div");
       const score=scores(m);mid.append(make("div","hero-score",m.state==="scheduled"?timeText(m.start):score.join(" – ")),make("div","hero-status",m.state==="scheduled"?dateText(m.start):this._matchTime(m)));
+      game.classList.toggle("cricket",m.sport==="cricket");
       game.classList.toggle("changed",this._featuredId!==m.id);
       this._featuredId=m.id;
-      game.append(this._team(m.home,"hero-team"),mid,this._team(m.away,"hero-team"));this._hero.append(top,game);this._situation(this._hero,m);
+      game.append(this._team(m.home,"hero-team"),mid,this._team(m.away,"hero-team"));this._hero.append(top,game);this._situation(this._hero,m);this._innings(this._hero,m);
     }
     _renderMain(games){
       const count=Math.max(4,Math.min(30,Number(this._config.page_size)||10)); const pages=Math.max(1,Math.ceil(games.length/count));
       this._mainPage=Math.min(this._mainPage,pages-1);this._rows.replaceChildren();this._paging.replaceChildren();
       let previous="";
       for(const m of games.slice(this._mainPage*count,(this._mainPage+1)*count)){
-        const group=(this._names[m.league]||m.league)+" · "+dateText(m.start);
+        const group=(m.tournament||this._names[m.league]||m.league)+" · "+dateText(m.start);
         if(group!==previous){this._rows.append(this._leagueLabel(m,group,"group"));previous=group;}
         const row=make("button","match"+(this._flashIds.has(m.id)?" flash":"")), result=make("span","score",scores(m).join("–"));
         const status=make("span","status "+m.state,this._matchTime(m));status.title=m.status||"";
-        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._situation(row,m);this._rows.append(this._pinButton(row,m));
+        row.classList.toggle("cricket",m.sport==="cricket");
+        row.classList.toggle("multisport",!["football","nhl"].includes(m.sport));
+        row.append(this._team(m.home,"team"),result,this._team(m.away,"team away"),status);this._situation(row,m);this._innings(row,m);this._rows.append(this._pinButton(row,m));
       }
       if(!games.length)this._rows.append(make("div","empty",this._live.checked?"No live games. Turn off Live only to see all fixtures.":"Waiting for fixtures."));
       const prev=make("button","nav","‹");prev.disabled=this._mainPage===0;prev.setAttribute("aria-label","Previous matches");prev.addEventListener("click",()=>{this._mainPage--;this._renderMain(games);});
@@ -534,7 +589,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       if(!panels.length){this._sideTitle.textContent="Scoreboard";this._sideSub.textContent="No fixtures";return;}
       const index=this._sideIndex%panels.length,p=panels[index];
       this._sideTitle.replaceChildren(this._leagueLabel(p.games[0],this._names[p.league]||p.league,"league"));this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
-      for(const m of p.games){const row=make("button","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._situation(row,m);this._sideList.append(this._pinButton(row,m));}
+      for(const m of p.games){const row=make("button","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._situation(row,m);this._innings(row,m);this._sideList.append(this._pinButton(row,m));}
       for(let i=0;i<Math.min(panels.length,28);i++)this._sideProgress.append(make("span",i===index?"active":""));
     }
     _renderEvents(){
@@ -548,7 +603,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     _renderTicker(){
       const map=new Set(this._filtered().map(m=>m.id));
       const events=this._events.filter(e=>map.has(e.match_id));
-      const news=(this._league.value||this._live.checked)?[]:this._news.filter(n=>this._filter==="all"||(this._filter==="nhl"?n.source==="ESPN NHL":n.source!=="ESPN NHL"));
+      const news=(this._league.value||this._live.checked)?[]:this._news.filter(n=>this._filter==="all"||(n.sport||(n.source==="ESPN NHL"?"nhl":"football"))===this._filter);
       const items=[...events.slice(0,8).map(e=>({label:e.kind,title:[e.match,e.team,e.player,e.clock].filter(Boolean).join(" · ")})),...news.slice(0,14).map(n=>({label:n.source,title:n.title}))];
       if(!items.length)items.push({label:"Sports Centre",title:"Waiting for the latest match updates and headlines."});
       const sig=JSON.stringify(items);
@@ -560,5 +615,5 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
   }
   customElements.define(tag,SportsCentreCard);
   window.customCards=window.customCards||[];
-  window.customCards.push({type:tag,name:"Sports Centre",description:"Live football and NHL scoreboards, match events and headlines."});
+  window.customCards.push({type:tag,name:"Sports Centre",description:"Live multi-sport scoreboards, match events and headlines."});
 })();

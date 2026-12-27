@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+- Add optional CricketData and API-Sports rugby union snapshots, with masked keys and signup links in setup and Configure.
+- Add optional NBA, WNBA, NFL and MLB scoreboards and sport filters.
+- Select leagues in initial setup or Configure. Preserve existing choices during upgrades.
+- Limit headline requests to selected competitions and interleave sources in the ticker.
+
 ## 1.0.0
 - Add football dismissal counts and NHL situation labels, strength and power-play timers across all three match views.
 - Allow fixtures, rotating league scoreboard and events to collapse independently. Remember selections locally.

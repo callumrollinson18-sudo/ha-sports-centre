@@ -3,15 +3,20 @@
     "step": {
       "user": {
         "title": "Sports Centre",
-        "description": "Choose competitions to follow. Scores come from ESPN and NHL public feeds; no API key is needed.",
+        "description": "ESPN and NHL scores need no key. Cricket and rugby union are experimental. Each requires its own account and polls about every 30 minutes. Check free plan limits and coverage.\n\n- Cricket requires a [CricketData API key](https://cricketdata.org/).\n- Rugby union requires an [API-Sports Rugby key](https://dashboard.api-sports.io/register).\n- Optional fallback badges use a [TheSportsDB v1 key](https://www.thesportsdb.com/api.php). Check your plan permits caching.",
         "data": {
-          "leagues": "Competitions",
-          "news": "Enable sports headlines"
+          "leagues": "Sports and competitions",
+          "news": "Headlines for ESPN and football feeds",
+          "cricapi_key": "CricketData API key (cricket only)",
+          "rugby_key": "API-Sports key (rugby union only)",
+          "sportsdb_key": "TheSportsDB v1 key (optional badges)"
         }
       }
     },
     "error": {
-      "empty": "Select at least one competition."
+      "empty": "Select at least one competition.",
+      "need_cricket": "Enter your API key from cricketdata.org or deselect cricket.",
+      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect rugby union."
     },
     "abort": {
       "already_configured": "Sports Centre is already configured."
@@ -20,13 +25,22 @@
   "options": {
     "step": {
       "init": {
-        "title": "Alternative team badges",
-        "description": "Optional. Supply your own TheSportsDB v1 key to search by team name when primary images fail. Check your plan permits local caching. Leave blank to keep the current setting. Run Refresh badges after enabling.",
+        "title": "Sports and competitions",
+        "description": "ESPN and NHL scores need no key. Cricket and rugby union are experimental. Each requires its own account and polls about every 30 minutes. Check free plan limits and coverage.\n\n- Cricket requires a [CricketData API key](https://cricketdata.org/).\n- Rugby union requires an [API-Sports Rugby key](https://dashboard.api-sports.io/register).\n- Optional fallback badges use a [TheSportsDB v1 key](https://www.thesportsdb.com/api.php). Check your plan permits caching.\n\nLeave key fields blank to keep saved keys. Deselecting cricket or rugby removes its key. Saving reloads Sports Centre.",
         "data": {
-          "sportsdb_key": "TheSportsDB API key",
-          "remove_key": "Remove key and disable future lookups"
+          "leagues": "Sports and competitions",
+          "news": "Headlines for ESPN and football feeds",
+          "sportsdb_key": "TheSportsDB v1 key (optional badges)",
+          "remove_key": "Remove TheSportsDB key and disable badge lookups",
+          "cricapi_key": "CricketData API key (cricket only)",
+          "rugby_key": "API-Sports key (rugby union only)"
         }
       }
+    },
+    "error": {
+      "empty": "Select at least one competition.",
+      "need_cricket": "Enter your API key from cricketdata.org or deselect cricket.",
+      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect rugby union."
     }
   }
 }
