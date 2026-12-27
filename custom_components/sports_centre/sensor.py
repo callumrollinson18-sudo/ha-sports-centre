@@ -28,6 +28,12 @@ class SportsSensor(CoordinatorEntity, SensorEntity):
         data = self.coordinator.data.get(self.key, {})
         return {
             "sports_centre": True,
+            # Every active sensor can restore the selection during a partial HA reload.
+            "selected_competitions": {
+                key: {"sport": SPORTS[key], "sport_name": SPORT_NAMES[SPORTS[key]],
+                      "competition_name": LEAGUES[key]}
+                for key in self.coordinator.keys if key in SPORTS
+            },
             "sport": SPORTS.get(self.key),
             "sport_name": SPORT_NAMES.get(SPORTS.get(self.key)),
             "competition": self.key,

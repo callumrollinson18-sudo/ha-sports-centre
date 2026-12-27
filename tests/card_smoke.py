@@ -197,6 +197,37 @@ with sync_playwright() as engine:
     assert "11.5 ov" in page.locator(".match").inner_text()
     assert page.locator(".shell,.hero,.match").evaluate_all(
         "nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)")
+    # Only two competition sensors have arrived. All selected tabs must be usable.
+    page.evaluate("""() => {
+      window.selection=(version,keys)=>{
+        const ids={"eng.1":"football",nhl:"nhl",nba:"basketball",wnba:"basketball",
+                   nfl:"american_football",mlb:"baseball",cricket:"cricket",rugby:"rugby_union"};
+        const selected_competitions=Object.fromEntries(keys.map(k=>[k,
+          {sport:ids[k],competition_name:k.toUpperCase()}]));
+        const states={};
+        for(const k of ["eng.1","nhl"]){
+          states[k]={entity_id:k,last_updated:version,attributes:{sports_centre:true,
+            competition:k,sport:ids[k],selected_competitions,matches:[]}};
+        }
+        card.hass={states};
+      };
+      selection(21,["eng.1","nhl","nba","wnba","nfl","mlb","cricket","rugby"]);
+    }""")
+    assert page.locator(".tab").all_text_contents() == [
+        "All sports","Football","NHL","Basketball","American football","Baseball","Cricket","Rugby union"]
+    for width in (320, 390, 1280):
+        page.set_viewport_size({"width": width, "height": 850})
+        assert page.locator(".tabs").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    for sport in ("basketball","american_football","baseball","cricket","rugby_union"):
+        tab = page.locator(f'[data-filter="{sport}"]')
+        tab.click()
+        assert tab.get_attribute("aria-pressed") == "true"
+        assert "Waiting" in hero.inner_text()
+        if sport == "basketball":
+            assert page.locator("select option").all_text_contents() == ["All competitions","NBA","WNBA"]
+    page.evaluate('selection(22,["nhl"])')
+    assert page.locator(".tab").all_text_contents() == ["All sports","NHL"]
+    assert page.locator(".tab.active").inner_text() == "All sports"
     assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

@@ -1,4 +1,4 @@
-/* Sports Centre v1.1.0 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.1.1 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -78,6 +78,7 @@
       this._goals=[];
       this._showGoal();
       this._title.textContent = this._config.title;
+      this._title.title="Sports Centre v1.1.1";
       this._signature = "";
       this._sync();
       this._startTimer();
@@ -305,11 +306,22 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 
     _sync(){
       if(!this._built||!this._hass)return;
-      const states=Object.values(this._hass.states).filter(s=>s.attributes?.sports_centre===true && (!this._config.entities || this._config.entities.includes(s.entity_id)));
+      const states=Object.values(this._hass.states).filter(s=>s.attributes?.sports_centre===true && (!this._config.entities?.length || this._config.entities.includes(s.entity_id)));
       const signature=states.map(s=>s.entity_id+":"+s.last_updated).join("|");
       if(signature===this._signature && this._hasRendered)return;
       this._signature=signature; this._hasRendered=true;
-      this._sources=states.map(s=>s.attributes);
+      const sources=states.map(s=>s.attributes);
+      const selected=sources.find(s=>s.selected_competitions)?.selected_competitions;
+      if(selected && !this._config.entities?.length){
+        const byLeague=new Map(sources.map(s=>[s.competition,s]));
+        this._sources=Object.entries(selected).map(([competition,info])=>{
+          const source=byLeague.get(competition);
+          return {...(source||{pending:true}),...info,competition};
+        });
+        if(byLeague.has("news"))this._sources.push(byLeague.get("news"));
+      }else{
+        this._sources=sources;
+      }
       this._sportTabs();
       const previous=new Map(this._matches.map(m=>[m.id,m]));
       this._matches=this._sources.flatMap(s=>(s.matches||[]).map(m=>
@@ -338,14 +350,18 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     }
     _filtered(){return sorted(this._matches.filter(m=>this._accept(m)));}
     _sourceSport(source){
-      return source.sport || source.matches?.[0]?.sport || (source.competition==="nhl"?"nhl":"football");
+      const legacy={nhl:"nhl",nba:"basketball",wnba:"basketball",mlb:"baseball",
+                    nfl:"american_football",cricket:"cricket",rugby:"rugby_union"};
+      return source.sport || source.matches?.[0]?.sport || legacy[source.competition] || "football";
     }
     _sportTabs(){
+      const names={football:"Football",nhl:"NHL",basketball:"Basketball",baseball:"Baseball",
+                   american_football:"American football",cricket:"Cricket",rugby_union:"Rugby union"};
       const sports=new Map([["all","All sports"]]);
       for(const source of this._sources){
         if(!source.competition || source.competition==="news")continue;
         const sport=this._sourceSport(source);
-        sports.set(sport,sport==="nhl"?"NHL":source.sport_name||"Football");
+        sports.set(sport,names[sport]||source.sport_name||sport);
       }
       if(!sports.has(this._filter)){
         this._filter="all";
@@ -357,6 +373,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._tabs.replaceChildren();
       for(const [sport,title] of sports){
         const button=make("button","tab",title);
+        button.type="button";
         button.dataset.filter=sport;
         this._tabs.append(button);
       }
@@ -537,7 +554,13 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     }
     _renderHero(m){
       this._hero.replaceChildren();
-      if(!m){this._hero.append(make("div","empty","No matches available in this selection."));return;}
+      if(!m){
+        const waiting=this._sources.some(s=>s.pending &&
+          (this._filter==="all"||this._sourceSport(s)===this._filter) &&
+          (!this._league.value||s.competition===this._league.value));
+        this._hero.append(make("div","empty",waiting?"Waiting for the selected sport’s sensors.":"No matches available in this selection."));
+        return;
+      }
       const colour=(team,fallback)=>{
         const hex=team.color || (m.sport==="nhl" && nhlColours[team.short]);
         return /^[0-9a-f]{6}$/i.test(hex)?"#"+hex+"66":fallback;

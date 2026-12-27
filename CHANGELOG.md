@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+- Use configured competitions to populate sport tabs and the competition menu during partial sensor loads.
+- Keep selections visible on empty match days and return to All sports when the active sport is removed.
+
 ## 1.1.0
 - Add optional CricketData and API-Sports rugby union snapshots, with masked keys and signup links in setup and Configure.
 - Add optional NBA, WNBA, NFL and MLB scoreboards and sport filters.

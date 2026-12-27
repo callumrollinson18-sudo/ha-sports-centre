@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from custom_components import sports_centre as sc
 from custom_components.sports_centre.badges import PREFIX
 from custom_components.sports_centre.badge_view import BadgeView
+from custom_components.sports_centre.sensor import SportsSensor
 from custom_components.sports_centre.config_flow import SportsOptionsFlow, SportsCentreConfigFlow
 
 
@@ -88,6 +89,11 @@ async def main():
         with patch.object(sc.coordinator, "async_get_clientsession"):
             multi = sc.SportsCoordinator(hass, configured)
         assert multi.keys == selected + ["news"]
+        multi.data = {}
+        for key in multi.keys:
+            attrs = SportsSensor(multi, entry.entry_id, key).extra_state_attributes
+            assert list(attrs["selected_competitions"]) == selected
+            assert attrs["selected_competitions"]["wnba"]["sport"] == "basketball"
         multi._get = AsyncMock(return_value={"events": []})
         for key in selected:
             await multi._refresh_key(key)

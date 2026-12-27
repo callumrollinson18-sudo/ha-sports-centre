@@ -2,7 +2,7 @@
 
 A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scores, rotating scoreboard, scrolling headlines, and match events. The default sports require no account. Optional cricket and rugby union feeds require provider keys.
 
-**Version 1.1.0.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 1.1.1.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -28,7 +28,7 @@ In HACS, open Sports Centre and use the update action or **⋮ → Redownload**.
 
 In v1.1.0, open **Settings → Devices & services → Sports Centre → Configure**. Tick individual leagues, keep at least one selected and submit. Home Assistant reloads the integration. New installations have the same selector during setup. Upgrading preserves your previous choices.
 
-The card builds sport tabs from the selected sensors. Use **Basketball** and the competition dropdown to switch between NBA and WNBA. If your YAML explicitly restricts `entities`, add the new sensors to that list. The default dashboard discovers them automatically.
+The default card shows All sports and one tab per configured sport, even when no fixtures are available or some sensors are still loading. If you see only the old tabs after upgrading, restart Home Assistant and fully reload your browser or companion app. Remove obsolete manually registered Sports Centre dashboard resources if present. Use **Basketball** and the competition dropdown to switch between NBA and WNBA. If your YAML explicitly restricts `entities`, add the new sensors to that list. The default dashboard discovers them automatically.
 
 These optional ESPN Site API feeds need no score API key. The routes follow the [unofficial ESPN client](https://www.npmjs.com/package/@alex-kaffetzakis/espn-api). Free access has no uptime guarantee. The four new feeds have been tested with simulated responses only.
 
