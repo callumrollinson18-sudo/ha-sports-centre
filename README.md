@@ -2,7 +2,7 @@
 
 A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scores, rotating scoreboard, scrolling headlines, and match events. The default sports require no account. Optional CricketData, SportsAPI Pro and API-Sports feeds require provider keys.
 
-**Version 1.3.2.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 1.3.3.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with Home Assistant Marketplace
 
@@ -42,7 +42,7 @@ Quarter, inning and clock text follow the provider. Off-season scoreboards can b
 
 ### Combining feeds
 
-Leave **Merge duplicate fixtures** enabled to see one dashboard fixture when multiple feeds agree on sport, competition, team names (including common aliases) and kick-off within 15 minutes. Conflicting countries, unknown teams or ambiguous matches can remain separate. The competition filter can still show the fixture under either feed. Individual Home Assistant sensors retain their own records.
+Leave **Merge duplicate fixtures** enabled to see one dashboard fixture when multiple feeds agree on sport, competition, team names (including common aliases) and kick-off within 15 minutes. Known league nicknames and unique team initials can match across feeds. Conflicting countries, unknown teams or ambiguous matches can remain separate. The competition filter can still show the fixture under either feed. Individual Home Assistant sensors retain their own records.
 
 Keyless scores take priority at the same game stage by default. A healthy provider can take over when another fails. Supplementation fills missing badges and adds statistics and match events where available. **Automatically pair** is opt-in and adds the corresponding API-Sports schedule to selected ESPN and NHL competitions. Worldwide schedules may include additional leagues. The conservation option polls paired services hourly.
 

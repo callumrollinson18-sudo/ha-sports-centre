@@ -1,4 +1,4 @@
-/* Sports Centre v1.3.2 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.3.3 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -29,31 +29,71 @@
     ["st louis","blues"],["tampa bay","lightning"],["toronto","maple leafs"],["utah","mammoth"],
     ["vancouver","canucks"],["vegas","golden knights"],["washington","capitals"],["winnipeg","jets"]
   ])nhlNames.set(city+" "+nickname,nickname);
-  function teamKey(team,m){
-    const sport=m.sport;
-    const clean=(team?.name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
-      .toLowerCase().replace(/&/g," and ").replace(/[^\p{L}\p{N}]+/gu," ")
-      .replace(/\b(fc|afc)\b/g," ").replace(/\butd\b/g,"united").trim().replace(/ +/g," ");
-    if(!clean||["tbd","unknown","tba"].includes(clean))return "";
-    if(sport==="nhl" && competitionKey(m)==="nhl"){
-      const full=clean.replace(/^ny /,"new york ").replace(/^la /,"los angeles ").replace(/^saint louis /,"st louis ");
-      return nhlNames.get(full)||clean;
-    }
-    return sport==="football"?(aliases.get(clean)||clean):clean;
-  }
   const competitions={"eng.1":"premier league","eng.2":"championship","eng.3":"league one",
     "eng.4":"league two","eng.5":"national league","eng.fa":"fa cup","eng.league_cup":"league cup",
     "uefa.champions":"champions league","uefa.europa":"europa league",api_nba:"nba",api_nfl:"nfl"};
-  function competitionKey(m){
-    const name=(competitions[m.league]||m.tournament||m.league).toLowerCase().trim();
-    if(m.sport==="nhl" && /^(nhl|national hockey league)( - regular season)?$/.test(name))return "nhl";
-    if(m.sport==="cricket"){
-      if(/^(ipl|indian premier league)$/.test(name))return "ipl";
-      if(/^(bbl|big bash league)$/.test(name))return "bbl";
+  function normal(value){
+    return String(value||"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
+      .replace(/['’]/g,"").replace(/&/g," and ").replace(/[^\p{L}\p{N}]+/gu," ").trim()
+      .replace(/\b(?:under|u) *(\d{1,2})\b/g,"u$1")
+      .replace(/\b(?:women|womens|ladies)\b/g,"women").replace(/\breserves?\b/g,"reserves");
+  }
+  // Aliases are scoped to one competition. Never strip arbitrary city names
+  // or use a provider's generated three-letter badge as an identity.
+  const clubNames=new Map([["nhl",nhlNames]]);
+  function clubs(league,rows){
+    const names=new Map();
+    for(const row of rows.split("|")){
+      const [code,city,nickname]=row.trim().split(":");
+      for(const alias of [code,city+" "+nickname,nickname])names.set(normal(alias),normal(nickname));
     }
-    if(m.sport==="rugby_league")return name.replace(/^betfred /,"").replace(/^national rugby league$/,"nrl");
-    return name.replace(/^uefa |^english /,"").replace(/^(efl|carabao) cup$/,"league cup")
-      .replace(/^nba regular season$/,"nba").replace(/^mlb - .*/,"mlb");
+    clubNames.set(league,names);
+  }
+  clubs("nba","ATL:Atlanta:Hawks|BOS:Boston:Celtics|BKN:Brooklyn:Nets|CHA:Charlotte:Hornets|CHI:Chicago:Bulls|CLE:Cleveland:Cavaliers|DAL:Dallas:Mavericks|DEN:Denver:Nuggets|DET:Detroit:Pistons|GSW:Golden State:Warriors|HOU:Houston:Rockets|IND:Indiana:Pacers|LAC:Los Angeles:Clippers|LAL:Los Angeles:Lakers|MEM:Memphis:Grizzlies|MIA:Miami:Heat|MIL:Milwaukee:Bucks|MIN:Minnesota:Timberwolves|NOP:New Orleans:Pelicans|NYK:New York:Knicks|OKC:Oklahoma City:Thunder|ORL:Orlando:Magic|PHI:Philadelphia:76ers|PHX:Phoenix:Suns|POR:Portland:Trail Blazers|SAC:Sacramento:Kings|SAS:San Antonio:Spurs|TOR:Toronto:Raptors|UTA:Utah:Jazz|WAS:Washington:Wizards");
+  clubs("wnba","ATL:Atlanta:Dream|CHI:Chicago:Sky|CON:Connecticut:Sun|DAL:Dallas:Wings|GSV:Golden State:Valkyries|IND:Indiana:Fever|LVA:Las Vegas:Aces|LAS:Los Angeles:Sparks|MIN:Minnesota:Lynx|NYL:New York:Liberty|PHX:Phoenix:Mercury|SEA:Seattle:Storm|WAS:Washington:Mystics|TOR:Toronto:Tempo|POR:Portland:Fire");
+  clubs("nfl","ARI:Arizona:Cardinals|ATL:Atlanta:Falcons|BAL:Baltimore:Ravens|BUF:Buffalo:Bills|CAR:Carolina:Panthers|CHI:Chicago:Bears|CIN:Cincinnati:Bengals|CLE:Cleveland:Browns|DAL:Dallas:Cowboys|DEN:Denver:Broncos|DET:Detroit:Lions|GB:Green Bay:Packers|HOU:Houston:Texans|IND:Indianapolis:Colts|JAX:Jacksonville:Jaguars|KC:Kansas City:Chiefs|LV:Las Vegas:Raiders|LAC:Los Angeles:Chargers|LAR:Los Angeles:Rams|MIA:Miami:Dolphins|MIN:Minnesota:Vikings|NE:New England:Patriots|NO:New Orleans:Saints|NYG:New York:Giants|NYJ:New York:Jets|PHI:Philadelphia:Eagles|PIT:Pittsburgh:Steelers|SF:San Francisco:49ers|SEA:Seattle:Seahawks|TB:Tampa Bay:Buccaneers|TEN:Tennessee:Titans|WAS:Washington:Commanders");
+  clubs("mlb","ARI:Arizona:Diamondbacks|ATL:Atlanta:Braves|BAL:Baltimore:Orioles|BOS:Boston:Red Sox|CHC:Chicago:Cubs|CWS:Chicago:White Sox|CIN:Cincinnati:Reds|CLE:Cleveland:Guardians|COL:Colorado:Rockies|DET:Detroit:Tigers|HOU:Houston:Astros|KC:Kansas City:Royals|LAA:Los Angeles:Angels|LAD:Los Angeles:Dodgers|MIA:Miami:Marlins|MIL:Milwaukee:Brewers|MIN:Minnesota:Twins|NYM:New York:Mets|NYY:New York:Yankees|ATH:Oakland:Athletics|PHI:Philadelphia:Phillies|PIT:Pittsburgh:Pirates|SD:San Diego:Padres|SF:San Francisco:Giants|SEA:Seattle:Mariners|STL:St Louis:Cardinals|TB:Tampa Bay:Rays|TEX:Texas:Rangers|TOR:Toronto:Blue Jays|WSH:Washington:Nationals");
+  clubs("nrl","BRI:Brisbane:Broncos|CAN:Canberra:Raiders|CBY:Canterbury Bankstown:Bulldogs|CRO:Cronulla Sutherland:Sharks|DOL:Redcliffe:Dolphins|GLD:Gold Coast:Titans|MAN:Manly Warringah:Sea Eagles|MEL:Melbourne:Storm|NEW:Newcastle:Knights|NZ:New Zealand:Warriors|NQL:North Queensland:Cowboys|PAR:Parramatta:Eels|PEN:Penrith:Panthers|SOU:South Sydney:Rabbitohs|STI:St George Illawarra:Dragons|SYD:Sydney:Roosters|WST:Wests:Tigers");
+  clubs("ipl","CSK:Chennai:Super Kings|DC:Delhi:Capitals|GT:Gujarat:Titans|KKR:Kolkata:Knight Riders|LSG:Lucknow:Super Giants|MI:Mumbai:Indians|PBKS:Punjab:Kings|RR:Rajasthan:Royals|SRH:Sunrisers:Hyderabad|RCB:Royal Challengers:Bengaluru");
+  clubNames.get("ipl").delete("hyderabad");
+  clubNames.get("ipl").delete("bengaluru");
+  clubs("ahl","CHI:Chicago:Wolves|GR:Grand Rapids:Griffins|HER:Hershey:Bears|TOR:Toronto:Marlies|PRO:Providence:Bruins|SYR:Syracuse:Crunch");
+  clubs("super league","LEE:Leeds:Rhinos|WIG:Wigan:Warriors|WAR:Warrington:Wolves|CAT:Catalans:Dragons|HUD:Huddersfield:Giants|CAS:Castleford:Tigers|SAL:Salford:Red Devils|LEI:Leigh:Leopards");
+  const leagueAliases=new Map([
+    ["national basketball association","nba"],["womens national basketball association","wnba"],
+    ["women national basketball association","wnba"],["national football league","nfl"],
+    ["major league baseball","mlb"],["national hockey league","nhl"],["american hockey league","ahl"],
+    ["indian premier league","ipl"],["big bash league","bbl"],["pakistan super league","psl"],
+    ["national rugby league","nrl"],["betfred super league","super league"],
+    ["united rugby championship","urc"],["guinness six nations","six nations"],["6 nations","six nations"],
+    ["efl cup","league cup"],["carabao cup","league cup"],["efl championship","championship"],
+    ["efl league one","league one"],["efl league two","league two"],["epl","premier league"]
+  ]);
+  function competitionKey(m){
+    const supplied=normal(m.tournament);
+    // Some feeds use a generic league ID even for age or gender divisions.
+    if(/\b(women|w|girls|boys|reserves|youth|academy|u\d+|ii|junior)\b/.test(supplied))
+      return leagueAliases.get(supplied)||supplied;
+    let name=normal(competitions[m.league]||supplied||m.league).replace(/ regular season$/,"");
+    if(m.sport==="football")name=name.replace(/^(uefa|english) /,"");
+    return leagueAliases.get(name)||name;
+  }
+  function teamKey(team,m){
+    let name=normal(team?.name);
+    if(!name||/^(tbd|tba|unknown|to be (decided|determined|announced)|winner|loser)$/.test(name))return "";
+    if(m.sport==="football"){
+      name=name.replace(/\b(fc|afc|f c)\b/g," ").replace(/\butd\b/g,"united").trim().replace(/ +/g," ");
+      return aliases.get(name)||name;
+    }
+    const league=competitionKey(m);
+    const names=clubNames.get(league);
+    if(names){
+      name=name.replace(/^ny /,"new york ").replace(/^la /,"los angeles ").replace(/^saint louis /,"st louis ");
+      if(league==="ipl")name=name.replace("royal challengers bangalore","royal challengers bengaluru");
+      return names.get(name)||name;
+    }
+    if(m.sport==="rugby_union")return name.replace(/ (rfc|rugby football club)$/,"");
+    return name;
   }
   function countryKey(m){
     if(m.sport==="nhl" && competitionKey(m)==="nhl")return "North America";
@@ -61,23 +101,57 @@
     if(m.league.startsWith("uefa."))return "Europe";
     return m.country;
   }
-  function combineFeeds(sources,preferences){
-    const groups=[],index=new Map(),byId=new Map();
+  const countries=new Map([
+    ["united states of america","usa"],["united states","usa"],["us","usa"],["u s a","usa"],
+    ["eng","england"],["aus","australia"],["nz","new zealand"],["uk","united kingdom"],
+    ["world","international"],["can","canada"],["ind","india"],["fra","france"],["ger","germany"]
+  ]);
+  function regionKey(m){
+    const country=normal(countryKey(m));
+    const region=countries.get(country)||country;
+    const league=competitionKey(m);
+    if(["nba","wnba","nfl","mlb","ahl"].includes(league)&&["usa","canada","north america"].includes(region))return "north america";
+    if(league==="nrl"&&["australia","australia and new zealand"].includes(region))return "australia";
+    if(["champions league","europa league","six nations"].includes(league)&&region==="international")return "europe";
+    return region;
+  }
+  function combineFeeds(sources,preferences,previous){
+    const groups=[],index=new Map(),byId=new Map(),priorIds=new Map();
+    for(const game of previous.values()){
+      for(const id of game.sourceIds||[game.id])priorIds.set(id,game.id);
+    }
     const account=m=>/^(api_|pro_)/.test(m.league);
+    // Expand initials only when one full team in that competition supplies
+    // them. A shared prefix or a badge abbreviation alone is insufficient.
+    const entries=[],initials=new Map();
+    const scope=(m,name)=>JSON.stringify([m.sport,competitionKey(m),name]);
+    const protectedName=/\b(women|w|girls|boys|reserves|youth|academy|u\d+|ii|junior|b)\b/;
     for(const source of sources)for(const raw of source.matches||[]){
       const m=raw.sport==="nhl"?{...raw,observed:source.updated,pp_running:raw.pp_running&&!source.stale}:raw;
-      const item={m,source};
-      const home=teamKey(m.home,m),away=teamKey(m.away,m),start=dateOf(m.start);
-      const key=JSON.stringify([m.sport,home,away]);
+      const names=[teamKey(m.home,m),teamKey(m.away,m)];
+      for(const name of names){
+        if(protectedName.test(name))continue;
+        const words=name.split(" ");
+        if(words.length<3)continue;
+        const abbr=words.map(word=>word[0]).join("");
+        const key=scope(m,abbr);
+        initials.set(key,initials.has(key)&&initials.get(key)!==name?null:name);
+      }
+      entries.push({m,source,names});
+    }
+    for(const item of entries){
+      const {m,names}=item,start=dateOf(m.start);
+      const [home,away]=names.map((name,i)=>{
+        const raw=m[i?"away":"home"].name;
+        return /^[A-Z]{3,6}$/.test(raw)?initials.get(scope(m,name))||name:name;
+      });
+      const key=JSON.stringify([m.sport,competitionKey(m),home,away]);
       const candidates=index.get(key)||[];
       const compatible=preferences.merge!==false && home && away && start && home!==away ?
         candidates.filter(group=>group.every(({m:other})=>
           m.league!==other.league && (account(m)||account(other)) && !(m.league.startsWith("pro_")&&other.league.startsWith("pro_")) &&
-          (!countryKey(m) || !countryKey(other) || countryKey(m)===countryKey(other) ||
-           [countryKey(m),countryKey(other)].sort().join("/")==="Europe/International" && competitionKey(m).endsWith("league") && [m,other].some(x=>x.league.startsWith("uefa."))) &&
-          Math.abs(start-dateOf(other.start))<=15*60000 &&
-          (competitionKey(m)===competitionKey(other) ||
-           (m.sport==="basketball" && [m,other].every(x=>["api_nba","nba"].includes(x.league)))))):[];
+          (!regionKey(m)||!regionKey(other)||regionKey(m)===regionKey(other)) &&
+          Math.abs(start-dateOf(other.start))<=15*60000)):[];
       if(compatible.length===1)compatible[0].push(item);
       else{
         const group=[item];
@@ -85,6 +159,13 @@
         candidates.push(group);
         index.set(key,candidates);
       }
+    }
+    // Do not reuse an ID if a previously merged fixture has split into two.
+    const owners=new Map(),current=new Map();
+    for(const group of groups)for(const {m} of group){
+      current.set(m.id,group);
+      const id=priorIds.get(m.id);
+      if(id)owners.set(id,owners.has(id)&&owners.get(id)!==group?null:group);
     }
     const matches=groups.map(group=>{
       const base=group.find(x=>!account(x.m))||group[0];
@@ -101,9 +182,12 @@
         return 0;
       });
       const best=group[0].m;
-      for(const {m} of group)byId.set(m.id,{id:base.m.id,best:best.id});
-      if(group.length===1)return best;
-      const result={...best,id:base.m.id,league:base.m.league,leagues:group.map(x=>x.m.league)};
+      const sourceIds=group.map(x=>x.m.id);
+      const prior=sourceIds.map(id=>priorIds.get(id)).find(id=>owners.get(id)===group&&(!current.has(id)||current.get(id)===group));
+      const id=preferences.merge!==false&&prior?prior:base.m.id;
+      for(const {m} of group)byId.set(m.id,{id,best:best.id,m});
+      if(group.length===1)return id===best.id?best:{...best,id,sourceIds};
+      const result={...best,id,sourceIds,league:base.m.league,leagues:group.map(x=>x.m.league)};
       result.country=countryKey(base.m)||group.find(x=>x.m.country)?.m.country;
       if(preferences.supplement!==false){
         for(const side of ["home","away"]){
@@ -119,13 +203,22 @@
     });
     // API-Sports emits synthetic score changes. Keep only the selected score
     // feed's updates and retain detailed goal/card events from the other feed.
+    const seen=new Map(),goals=new Set();
+    const scoreKey=e=>JSON.stringify([e.match_id,e.match?.match(/\d+\s*[–-]\s*\d+/)?.[0].replace(/\D+/g,"-")||e.match]);
     const events=sources.flatMap(s=>s.events||[]).flatMap(e=>{
       const link=byId.get(e.match_id);
       if(!link || (link.best!==e.match_id && (e.kind==="SCORE UPDATE"||preferences.supplement===false)))return [];
-      return [{...e,match_id:link.id}];
+      const event={...e,match_id:link.id};
+      if(e.kind==="GOAL")goals.add(scoreKey(event));
+      if(e.clock && (e.player||e.team)){
+        const side=["home","away"].find(k=>link.m[k].name===e.team||link.m[k].short===e.team);
+        const key=JSON.stringify([link.id,e.kind,side||normal(e.team),normal(e.player),normal(e.clock),scoreKey(event)]);
+        if(seen.has(key)&&seen.get(key)!==e.match_id)return [];
+        seen.set(key,e.match_id);
+      }
+      return [event];
     }).sort((a,b)=>dateOf(b.observed)-dateOf(a.observed));
-    const goals=new Set(events.filter(e=>e.kind==="GOAL").map(e=>JSON.stringify([e.match_id,e.match])));
-    return {matches,events:events.filter(e=>e.kind!=="SCORE UPDATE"||!goals.has(JSON.stringify([e.match_id,e.match])))};
+    return {matches,events:events.filter(e=>e.kind!=="SCORE UPDATE"||!goals.has(scoreKey(e)))};
   }
   const ukDay = x => new Intl.DateTimeFormat("en-CA", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Europe/London"}).format(new Date(x));
   const priority = (m,today,now) => {
@@ -195,7 +288,7 @@
       this._goals=[];
       this._showGoal();
       this._title.textContent = this._config.title;
-      this._title.title="Sports Centre v1.3.2";
+      this._title.title="Sports Centre v1.3.3";
       this._signature = "";
       this._sync();
       this._startTimer();
@@ -450,7 +543,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       }
       this._sportTabs();
       const previous=new Map(this._matches.map(m=>[m.id,m]));
-      const merged=combineFeeds(this._sources,latest?.attributes.provider_preferences||sources[0]?.provider_preferences||{});
+      const merged=combineFeeds(this._sources,latest?.attributes.provider_preferences||sources[0]?.provider_preferences||{},previous);
       this._matches=merged.matches;
       this._flashIds=new Set(this._matches.filter(m=>{const old=previous.get(m.id);return old && m.state==="live" && old.state==="live" && scores(old).join(":")!==scores(m).join(":");}).map(m=>m.id));
       this._events=merged.events;

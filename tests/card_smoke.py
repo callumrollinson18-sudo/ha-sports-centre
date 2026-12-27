@@ -329,5 +329,58 @@ with sync_playwright() as engine:
     assert page.evaluate("card._matches.length") == 3
     assert page.evaluate("card._matches[0].leagues.length===3 && card._matches[0].status==='Intermission'")
     assert not errors, errors
+    page.evaluate("""() => {
+      let revision=100;
+      window.pair=(sport,league,title,other,home,away,home2,away2,country="",country2="",offset=0)=>{
+        const states={};
+        for(const i of [0,1]){
+          const key=i?"pro_"+sport:league;
+          const game={id:key,league:key,sport,state:"live",status:"LIVE",tournament:i?other:title,
+            country:i?country2:country,start:new Date(1800000000000+i*offset*60000).toISOString(),
+            home:{name:i?home2:home,score:1,short:"AAA"},away:{name:i?away2:away,score:0,short:"BBB"}};
+          const event={match_id:key,kind:"GOAL",clock:"12",team:game.home.name,player:"Player",match:"AAA 1–0 BBB"};
+          states[key]={entity_id:key,last_updated:++revision,attributes:{sports_centre:true,
+            competition:key,sport,competition_name:key,matches:[game],events:[event]}};
+        }
+        card.hass={states};
+        return [card._matches.length,card._events.length];
+      };
+    }""")
+    cases = [
+        ["basketball","nba","NBA","National Basketball Association","LA Lakers","Boston Celtics","Lakers","BOS","USA","United States"],
+        ["basketball","wnba","WNBA","WNBA","NY Liberty","Indiana Fever","Liberty","Fever"],
+        ["baseball","mlb","MLB","Major League Baseball","New York Yankees","Boston Red Sox","NYY","Red Sox"],
+        ["american_football","nfl","NFL","National Football League","Kansas City Chiefs","Philadelphia Eagles","Chiefs","PHI"],
+        ["nhl","api_hockey","AHL","American Hockey League","Chicago Wolves","Grand Rapids Griffins","Wolves","Griffins"],
+        ["rugby_league","rugby_league","NRL","National Rugby League","Brisbane Broncos","Melbourne Storm","Broncos","Storm"],
+        ["rugby_union","rugby","URC","United Rugby Championship","Leinster RFC","Munster","Leinster","Munster"],
+        ["cricket","cricket","IPL","Indian Premier League","Mumbai Indians","Chennai Super Kings","MI","CSK"],
+        ["volleyball","api_volleyball","Division 1","Division 1","East City Stars","West City Stars","ECS","WCS"],
+        ["football","eng.1","Premier League","EPL","Man Utd","Spurs","Manchester United","Tottenham Hotspur","England","ENG",15],
+    ]
+    for case in cases:
+        assert page.evaluate("args=>pair(...args)",case)==[1,1], case
+    # A score should only be announced once when the preferred feed goes away.
+    page.evaluate("""()=>{
+      pair("football","eng.1","Premier League","Premier League","Arsenal","Chelsea","Arsenal","Chelsea");
+      const states=card._hass.states;
+      const backup=states.pro_football;
+      function update(score,version){
+        const game=backup.attributes.matches[0];
+        card.hass={states:{pro_football:{...backup,last_updated:version,attributes:{
+          ...backup.attributes,matches:[{...game,home:{...game.home,score}}]}}}};
+      }
+      update(2,301);
+      update(1,302);
+      update(2,303);
+    }""")
+    assert page.evaluate("card._matches[0].id==='eng.1' && card._announced.has(JSON.stringify(['eng.1',2,0]))")
+    assert not page.evaluate("card._announced.has(JSON.stringify(['pro_football',2,0]))")
+    for suffix in (" U21"," Women"," II"," Reserves"," B"," Youth"):
+        case=["football","eng.1","Premier League","Premier League","Arsenal","Chelsea","Arsenal"+suffix,"Chelsea"]
+        assert page.evaluate("args=>pair(...args)",case)==[2,2], case
+    for country,minutes in [("Jamaica",0),("England",16)]:
+        assert page.evaluate("args=>pair(...args)",cases[-1][:9]+[country,minutes])==[2,2]
+    assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

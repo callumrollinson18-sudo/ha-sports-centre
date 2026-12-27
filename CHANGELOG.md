@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.3
+- Match competition and team aliases across sports, retain fixture identities during feed switches and suppress repeated events.
+
 ## 1.3.2
 - Match NHL nicknames with full team names across feeds and treat NHL region labels consistently.
 
