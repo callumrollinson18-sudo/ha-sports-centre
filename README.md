@@ -4,11 +4,11 @@ A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scor
 
 **Version 1.2.0.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
-## Install with HACS
+## Install with Home Assistant Marketplace
 
-1. In Home Assistant, open HACS > three-dot menu > Custom repositories.
-2. Repository: `https://github.com/callumrollinson18-sudo/ha-sports-centre`. Type: **Integration**.
-3. Add, find Sports Centre in HACS, and download the current version (default branch if no release is available).
+1. In Home Assistant, open **Marketplace** and find **Custom repositories**.
+2. Add `https://github.com/callumrollinson18-sudo/ha-sports-centre` as an **Integration**.
+3. Find **Sports Centre** in **Marketplace** and download the latest release.
 4. Restart Home Assistant.
 5. In Settings > Devices & services > Add integration, select Sports Centre, select competitions and optionally headlines.
 6. Create a new dashboard. The card loads itself from the integration; no separate dashboard resource is required.
@@ -17,12 +17,12 @@ A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scor
 
 1. Back up Home Assistant.
 2. Remove the old **dashboard resource** at Settings > Dashboards > three-dot menu > Resources: `/local/sports-centre-card.js?v=1` (or the matching old /local URL). Do not remove the Sports Centre integration or dashboard.
-3. Add this GitHub repository to HACS as an Integration and download. If HACS asks to replace the old files, confirm after backing up. If HACS refuses because files already exist, rename only `custom_components/sports_centre` to a backup directory **outside** custom_components, then download via HACS. Do not delete your config entry.
+3. Add this repository to **Marketplace** as an **Integration** and download Sports Centre. If prompted, confirm replacement after backing up. If existing files block installation, move only `custom_components/sports_centre` to a backup directory **outside** `custom_components` and retry. Keep your integration entry.
 4. Restart Home Assistant and hard refresh your browser (Ctrl+F5). Your existing dashboard YAML and integration settings remain unchanged. The old JS file in /config/www is no longer used; you can remove it once the migration is working.
 
 ## Updating from earlier versions
 
-In HACS, open Sports Centre and use the update action or **⋮ → Redownload**. Select the latest published version. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
+Open **Marketplace → Sports Centre** and install the latest release. Restart Home Assistant and reload the dashboard to refresh the bundled card. Existing YAML and sensors are compatible.
 
 ## Choose sports and competitions
 
