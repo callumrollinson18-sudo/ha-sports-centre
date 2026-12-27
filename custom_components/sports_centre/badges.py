@@ -59,7 +59,7 @@ def team_badge(payload, name, sport):
         return re.sub(r"\s+f\.?c\.?$", "", str(value).casefold().strip())
 
     expected = {"nhl": "Ice Hockey", "football": "Soccer", "basketball": "Basketball",
-                "baseball": "Baseball", "american_football": "American Football", "cricket": "Cricket", "rugby_union": "Rugby",
+                "baseball": "Baseball", "american_football": "American Football", "cricket": "Cricket", "rugby_union": "Rugby", "rugby_league": "Rugby League",
                 "afl": "Australian Football", "handball": "Handball", "volleyball": "Volleyball",
                 "mma": "Fighting"}.get(sport)
     teams = payload.get("teams") or []

@@ -1,4 +1,4 @@
-/* Sports Centre v1.2.1 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.3.0 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -10,6 +10,104 @@
     return el;
   };
   const dateOf = x => new Date(x || 0).getTime();
+  const aliases=new Map([
+    ["man united","manchester united"],["man city","manchester city"],
+    ["spurs","tottenham hotspur"],["tottenham","tottenham hotspur"],
+    ["wolves","wolverhampton wanderers"],["newcastle","newcastle united"],
+    ["brighton","brighton and hove albion"],["west ham","west ham united"],
+    ["nottm forest","nottingham forest"],["psg","paris saint germain"]
+  ]);
+  function teamKey(team,sport){
+    const clean=(team?.name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+      .toLowerCase().replace(/&/g," and ").replace(/[^\p{L}\p{N}]+/gu," ")
+      .replace(/\b(fc|afc)\b/g," ").replace(/\butd\b/g,"united").trim().replace(/ +/g," ");
+    if(!clean||["tbd","unknown","tba"].includes(clean))return "";
+    return sport==="football"?(aliases.get(clean)||clean):clean;
+  }
+  const competitions={"eng.1":"premier league","eng.2":"championship","eng.3":"league one",
+    "eng.4":"league two","eng.5":"national league","eng.fa":"fa cup","eng.league_cup":"league cup",
+    "uefa.champions":"champions league","uefa.europa":"europa league",api_nba:"nba",api_nfl:"nfl"};
+  function competitionKey(m){
+    const name=(competitions[m.league]||m.tournament||m.league).toLowerCase().trim();
+    if(m.sport==="cricket"){
+      if(/^(ipl|indian premier league)$/.test(name))return "ipl";
+      if(/^(bbl|big bash league)$/.test(name))return "bbl";
+    }
+    if(m.sport==="rugby_league")return name.replace(/^betfred /,"").replace(/^national rugby league$/,"nrl");
+    return name.replace(/^uefa |^english /,"").replace(/^(efl|carabao) cup$/,"league cup")
+      .replace(/^nba regular season$/,"nba").replace(/^mlb - .*/,"mlb");
+  }
+  function countryKey(m){
+    if(m.league.startsWith("eng."))return "England";
+    if(m.league.startsWith("uefa."))return "Europe";
+    return m.country;
+  }
+  function combineFeeds(sources,preferences){
+    const groups=[],index=new Map(),byId=new Map();
+    const account=m=>/^(api_|pro_)/.test(m.league);
+    for(const source of sources)for(const raw of source.matches||[]){
+      const m=raw.sport==="nhl"?{...raw,observed:source.updated,pp_running:raw.pp_running&&!source.stale}:raw;
+      const item={m,source};
+      const home=teamKey(m.home,m.sport),away=teamKey(m.away,m.sport),start=dateOf(m.start);
+      const key=JSON.stringify([m.sport,home,away]);
+      const candidates=index.get(key)||[];
+      const compatible=preferences.merge!==false && home && away && start && home!==away ?
+        candidates.filter(group=>group.every(({m:other})=>
+          m.league!==other.league && (account(m)||account(other)) && !(m.league.startsWith("pro_")&&other.league.startsWith("pro_")) &&
+          (!countryKey(m) || !countryKey(other) || countryKey(m)===countryKey(other) ||
+           [countryKey(m),countryKey(other)].sort().join("/")==="Europe/International" && competitionKey(m).endsWith("league") && [m,other].some(x=>x.league.startsWith("uefa."))) &&
+          Math.abs(start-dateOf(other.start))<=15*60000 &&
+          (competitionKey(m)===competitionKey(other) ||
+           (m.sport==="basketball" && [m,other].every(x=>["api_nba","nba"].includes(x.league)))))):[];
+      if(compatible.length===1)compatible[0].push(item);
+      else{
+        const group=[item];
+        groups.push(group);
+        candidates.push(group);
+        index.set(key,candidates);
+      }
+    }
+    const matches=groups.map(group=>{
+      const base=group.find(x=>!account(x.m))||group[0];
+      const rank=({m,source})=>[
+        preferences.failover!==false && source.stale?0:1,
+        ({final:3,live:2,scheduled:1})[m.state]||0,
+        Number.isInteger(m.home.score)&&Number.isInteger(m.away.score)?1:0,
+        preferences.prefer_free!==false&&!account(m)?1:0,
+        dateOf(source.updated)||0
+      ];
+      group.sort((a,b)=>{
+        const l=rank(a),r=rank(b);
+        for(let i=0;i<l.length;i++)if(l[i]!==r[i])return r[i]-l[i];
+        return 0;
+      });
+      const best=group[0].m;
+      for(const {m} of group)byId.set(m.id,{id:base.m.id,best:best.id});
+      if(group.length===1)return best;
+      const result={...best,id:base.m.id,league:base.m.league,leagues:group.map(x=>x.m.league)};
+      result.country=countryKey(base.m)||group.find(x=>x.m.country)?.m.country;
+      if(preferences.supplement!==false){
+        for(const side of ["home","away"]){
+          const teams=group.map(x=>x.m[side]);
+          result[side]={...best[side],logo:teams.find(t=>t.logo)?.logo||"",
+            red_cards:teams.find(t=>t.red_cards!=null)?.red_cards};
+        }
+        if(best.sport==="cricket")result.innings=group.find(x=>x.m.innings?.length)?.m.innings;
+        result.lines=[...new Set(group.flatMap(x=>x.m.lines||[]))];
+        result.league_logo=group.find(x=>x.m.league_logo)?.m.league_logo;
+      }
+      return result;
+    });
+    // API-Sports emits synthetic score changes. Keep only the selected score
+    // feed's updates and retain detailed goal/card events from the other feed.
+    const events=sources.flatMap(s=>s.events||[]).flatMap(e=>{
+      const link=byId.get(e.match_id);
+      if(!link || (link.best!==e.match_id && (e.kind==="SCORE UPDATE"||preferences.supplement===false)))return [];
+      return [{...e,match_id:link.id}];
+    }).sort((a,b)=>dateOf(b.observed)-dateOf(a.observed));
+    const goals=new Set(events.filter(e=>e.kind==="GOAL").map(e=>JSON.stringify([e.match_id,e.match])));
+    return {matches,events:events.filter(e=>e.kind!=="SCORE UPDATE"||!goals.has(JSON.stringify([e.match_id,e.match])))};
+  }
   const ukDay = x => new Intl.DateTimeFormat("en-CA", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Europe/London"}).format(new Date(x));
   const priority = (m,today,now) => {
     if (m.state==="live") return 0;
@@ -78,7 +176,7 @@
       this._goals=[];
       this._showGoal();
       this._title.textContent = this._config.title;
-      this._title.title="Sports Centre v1.2.1";
+      this._title.title="Sports Centre v1.3.0";
       this._signature = "";
       this._sync();
       this._startTimer();
@@ -184,7 +282,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 @media(max-width:520px){.team .badge-text{width:21px;height:21px;font-size:8px}}
 .sections{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 10px;background:#101c2c;font-size:12px}
 .sections button{padding:7px 10px}.sections [aria-expanded=false]{color:var(--muted);border-style:dashed}
-.hide-scoreboard .sidebar,.hide-events .events,.hide-fixtures .matchlist,.hide-fixtures .paging{display:none}
+.hide-scoreboard .sidebar,.hide-events #events,.hide-fixtures .matchlist,.hide-fixtures .paging{display:none}
 .hide-scoreboard .layout{grid-template-columns:minmax(0,1fr)}.hide-fixtures{min-height:0}.hide-fixtures .main{align-self:start}
 .indicator,.dismissal{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:11px;font-weight:850;line-height:1.4}
 .dismissal:before{content:"";width:.85em;height:1.25em;border-radius:2px;background:#ff4353;border:1px solid #ff939d}
@@ -199,6 +297,11 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 .match.multisport .status{white-space:normal;overflow-wrap:anywhere}
 .match.multisport .score{font-size:14px;padding-inline:4px}
 @media(max-width:520px){.multisport .hero-score{font-size:24px}.tabs .tab{padding:7px 9px}}
+.race-only .sections,.race-only .controls details,.race-only .ticker{display:none}
+.racing .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:10px}
+.racing article{border:1px solid var(--line);padding:12px;border-radius:9px;background:#101c2c}
+.racing article:first-child{background:linear-gradient(135deg,#18384b,#142333)}
+.racing h3{margin:0 0 8px;font-size:17px}.racing article div{padding:5px 0;border-top:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
 .racing:empty{display:none}.racing{padding:14px;line-height:1.65;overflow-wrap:anywhere}.racing strong{color:#5ce0bb}.innings{grid-column:1/-1;font-size:12px;line-height:1.6;color:#bbd7ed;text-align:center;overflow-wrap:anywhere}
 .cricket .hero-status{max-width:145px;white-space:normal;overflow-wrap:anywhere}
 .hero .cricket .hero-score{font-size:clamp(18px,3vw,32px)}
@@ -328,10 +431,10 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       }
       this._sportTabs();
       const previous=new Map(this._matches.map(m=>[m.id,m]));
-      this._matches=this._sources.flatMap(s=>(s.matches||[]).map(m=>
-        m.sport==="nhl"?{...m,observed:s.updated,pp_running:m.pp_running&&!s.stale}:m));
+      const merged=combineFeeds(this._sources,latest?.attributes.provider_preferences||sources[0]?.provider_preferences||{});
+      this._matches=merged.matches;
       this._flashIds=new Set(this._matches.filter(m=>{const old=previous.get(m.id);return old && m.state==="live" && old.state==="live" && scores(old).join(":")!==scores(m).join(":");}).map(m=>m.id));
-      this._events=this._sources.flatMap(s=>s.events||[]).sort((a,b)=>dateOf(b.observed)-dateOf(a.observed));
+      this._events=merged.events;
       this._news=this._sources.flatMap(s=>s.headlines||[]);
       this._names=Object.fromEntries(this._sources.map(s=>[s.competition,s.competition_name]));
       this._options();
@@ -349,7 +452,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     }
     _accept(m){
       return (this._filter==="all" || m.sport===this._filter) &&
-        (!this._league.value || m.league===this._league.value) &&
+        (!this._league.value || m.league===this._league.value || m.leagues?.includes(this._league.value)) &&
         (!this._live.checked || m.state==="live");
     }
     _filtered(){return sorted(this._matches.filter(m=>this._accept(m)));}
@@ -477,6 +580,11 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
         break;
       }
     }
+    _competition(m){
+      const title=m.tournament||this._names[m.league]||m.league;
+      const country=countryKey(m);
+      return country&&!title.includes(country)?title+" · "+country:title;
+    }
     _leagueLabel(m,label,cls){
       const el=make("span",cls,label);
       const url=m.league_logo;
@@ -560,17 +668,29 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
         (!this._league.value||s.competition===this._league.value) &&
         (this._filter==="all"||this._sourceSport(s)===this._filter));
       const racing=visible.find(s=>s.competition==="api_f1");
+      this._shell.classList.toggle("race-only",!!racing&&visible.length===1);
       this._racing.replaceChildren();
       if(racing && (!this._live.checked||visible.length===1)){
         this._racing.append(make("strong","","Formula 1 · Schedule and rankings"));
         const lines=this._live.checked?["Live timing unavailable. Turn off Live only for the schedule."]:
           racing.racing?.length?racing.racing:["No sessions available."];
-        for(const line of lines)this._racing.append(make("div","",line));
+        const grid=make("div","grid");
+        let panel;
+        for(const line of lines){
+          if(!panel || ["Drivers","Constructors"].includes(line) || / · (Race|Qualifying|Qualification)$/i.test(line)&&!/^\d{4}-/.test(line)){
+            panel=make("article","");
+            panel.append(make("h3","",line));
+            grid.append(panel);
+          }else panel.append(make("div","",line));
+        }
+        this._racing.append(grid);
       }
       for(const el of this.shadowRoot.querySelectorAll(".layout,#events"))
         el.style.display=racing&&visible.length===1?"none":"";
-      const stale=this._sources.filter(s=>s.stale);
-      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name+((s.competition==="cricket"||s.competition==="rugby"||s.competition?.startsWith("api_"))?" (check key and plan)":"")).join(", "):"";
+      const warnings=this._sources.filter(s=>visible.includes(s)||s.competition==="news")
+        .filter(s=>s.stale||s.backup)
+        .map(s=>s.competition_name+" · "+(s.stale?(s.error||"Unavailable")+(s.updated?" (last known data)":""):s.backup));
+      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":warnings.join(" | ");
     }
     _renderHero(m){
       this._hero.replaceChildren();
@@ -589,7 +709,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._hero.style.setProperty("--away",colour(m.away,"#13766780"));
       this._hero.classList.toggle("multisport",!["football","nhl"].includes(m.sport));
       const top=make("div","hero-top");
-      top.append(this._leagueLabel(m,m.tournament||this._names[m.league]||m.league,"league"),
+      top.append(this._leagueLabel(m,this._competition(m),"league"),
         this._pinButton(make("button","pin",this._pin===m.id?"Unpin":"Pin"),m),make("span","",m.state==="live"?"LIVE":dateText(m.start)));
       const game=make("div","hero-game"+(this._flashIds.has(m.id)?" flash":""));const mid=make("div");
       const score=scores(m);mid.append(make("div","hero-score",m.state==="scheduled"?timeText(m.start):score.join(" – ")),make("div","hero-status",m.state==="scheduled"?dateText(m.start):this._matchTime(m)));
@@ -603,7 +723,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._mainPage=Math.min(this._mainPage,pages-1);this._rows.replaceChildren();this._paging.replaceChildren();
       let previous="";
       for(const m of games.slice(this._mainPage*count,(this._mainPage+1)*count)){
-        const group=(m.tournament||this._names[m.league]||m.league)+" · "+dateText(m.start);
+        const group=this._competition(m)+" · "+dateText(m.start);
         if(group!==previous){this._rows.append(this._leagueLabel(m,group,"group"));previous=group;}
         const row=make("button","match"+(this._flashIds.has(m.id)?" flash":"")), result=make("span","score",scores(m).join("–"));
         const status=make("span","status "+m.state,this._matchTime(m));status.title=m.status||"";
@@ -631,7 +751,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       }this._sideProgress.replaceChildren();
       if(!panels.length){this._sideTitle.textContent="Scoreboard";this._sideSub.textContent="No fixtures";return;}
       const index=this._sideIndex%panels.length,p=panels[index];
-      this._sideTitle.replaceChildren(this._leagueLabel(p.games[0],this._names[p.league]||p.league,"league"));this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
+      this._sideTitle.replaceChildren(this._leagueLabel(p.games[0],p.games.every(m=>this._competition(m)===this._competition(p.games[0]))?this._competition(p.games[0]):this._names[p.league]||p.league,"league"));this._sideSub.textContent="Scoreboard "+(p.page)+" / "+p.total+" · "+(index+1)+"/"+panels.length;
       for(const m of p.games){const row=make("button","side-match"+(this._flashIds.has(m.id)?" flash":""));for(const t of [m.home,m.away]){row.append(this._team(t,"side-name"),make("span","side-score",t.score??"–"));}row.append(make("div","side-status "+m.state,(m.state==="scheduled"?dateText(m.start)+" ":"")+this._matchTime(m)));this._situation(row,m);this._innings(row,m);this._sideList.append(this._pinButton(row,m));}
       for(let i=0;i<Math.min(panels.length,28);i++)this._sideProgress.append(make("span",i===index?"active":""));
     }

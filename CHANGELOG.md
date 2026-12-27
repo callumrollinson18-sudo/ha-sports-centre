@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+- Merge overlapping games and alerts on the dashboard. Add controls for pairing, failover, data supplementation and request frequency.
+- Support optional SportsAPI Pro schedules with one shared allowance and a masked key field.
+- Show competition countries and regions where known.
+- Add Rugby League alongside Rugby Union using a shared API-Sports request. Enable Rugby League in Configure after upgrading.
+- Add a Formula 1 weekend and standings view with a keyless Jolpica fallback.
+- Query NFL by date, use ESPN as backup and explain provider failures on the dashboard.
+
 ## 1.2.1
 - Use the most recently updated available sensor for sport tabs so an older selection cannot hide newly enabled sports during a reload.
 

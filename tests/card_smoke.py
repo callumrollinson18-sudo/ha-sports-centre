@@ -238,6 +238,9 @@ with sync_playwright() as engine:
     assert "Live timing unavailable" in page.locator(".racing").inner_text()
     page.locator(".live-only").uncheck()
     assert "British GP" in page.locator(".racing").inner_text()
+    assert not page.locator(".sections").is_visible()
+    page.locator(".shell").evaluate("el=>el.classList.add('hide-events')")
+    assert page.locator(".racing article").is_visible()
     assert not page.locator(".layout").is_visible()
     page.evaluate('selection(24,["nhl"])')
     assert page.locator(".layout").is_visible()
@@ -257,6 +260,40 @@ with sync_playwright() as engine:
     for width in (1640,375):
         page.set_viewport_size({"width":width,"height":850})
         assert page.locator(".tabs").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    assert not errors, errors
+    page.evaluate("""() => {
+      window.merged=(revision,goals,stale=false,extra=false,merge=true)=>{
+        const states={};
+        for (const [league,name] of [["eng.1","Man United"],["api_football","Manchester United"],["pro_football","Man Utd"]]){
+          const keyless=league==="eng.1";
+          const game={id:league,league,sport:"football",state:"live",status:"15'",start:"2026-12-26T15:00Z",
+            tournament:"Premier League",country:"England",home:{name,score:keyless?goals:1,short:"MUN"},
+            away:{name:keyless?"Liverpool":"Liverpool FC",short:"LIV",score:0},lines:keyless?[]:["Possession"]};
+          const matches=[game];
+          if(extra && league==="api_football")matches.push({...game,id:"later",start:"2026-12-26T19:00Z"},
+            {...game,id:"cup",tournament:"FA Cup"},{...game,id:"other",country:"Jamaica"});
+          states[league]={entity_id:league,last_updated:"2026-12-26T15:0"+revision+":00Z",
+            attributes:{sports_centre:true,sport:"football",competition:league,competition_name:league,
+              provider_preferences:{merge},matches,stale:keyless&&stale,events:goals?[{match_id:league,
+              kind:keyless?"GOAL":"SCORE UPDATE",match:"MUN 1–0 LIV",observed:game.start}]:[]}};
+        }
+        card.hass={states};
+      };
+      merged(1,0);
+    }""")
+    assert page.evaluate("card._matches.length===1 && card._matches[0].home.score===0")
+    assert "England" in hero.inner_text() and "Possession" in hero.inner_text()
+    page.evaluate("merged(2,1)")
+    assert page.evaluate("card._events.length===1 && card._events[0].kind==='GOAL'")
+    assert page.evaluate("card._announced.has(JSON.stringify(['eng.1',1,0]))")
+    page.locator("select").select_option("pro_football")
+    assert page.evaluate("card._filtered().length===1")
+    page.evaluate("merged(3,0,true)")
+    assert page.evaluate("card._matches[0].home.score===1 && card._matches[0].id==='eng.1'")
+    page.evaluate("merged(4,1,false,true)")
+    assert page.evaluate("card._matches.length===4")
+    page.evaluate("merged(5,1,false,false,false)")
+    assert page.evaluate("card._matches.length===3")
     assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

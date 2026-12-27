@@ -3,22 +3,31 @@
     "step": {
       "user": {
         "title": "Sports Centre",
-        "description": "ESPN and NHL need no key. Choose only the services you want. Overlapping feeds can show the same game twice.\\n\\n- Use one [API-Sports key](https://dashboard.api-sports.io/register) for all selected services. Check plan coverage and daily limits for each. Updates every 30 minutes or slower. Formula 1 offers schedules and rankings, without live timing.\\n- Cricket needs a [CricketData key](https://cricketdata.org/).\\n- Optional badges use a [TheSportsDB key](https://www.thesportsdb.com/api.php). Check caching rights.",
+        "description": "ESPN and NHL need no key. Choose only the services you want. Choose your competitions once. Automatic pairing adds API-Sports coverage for selected ESPN and NHL competitions using your shared key. It can include additional leagues. Leave pairing off for manual control.\n\n- Use one [API-Sports key](https://dashboard.api-sports.io/register) for all selected services. Check plan coverage and daily limits for each. Updates every 30 minutes or slower. Rugby League and Rugby Union share one request. Select both to see both codes. Formula 1 can use Jolpica without a key for schedules and standings. Live timing is unavailable.\n- Cricket needs a [CricketData key](https://cricketdata.org/).\n- Optional badges use a [TheSportsDB key](https://www.thesportsdb.com/api.php). Check caching rights.\n\n- Optional [SportsAPI Pro](https://sportsapipro.com/) uses a separate key. The free tier shares 100 daily requests across sports. Use only on private dashboards. Both rugby codes share one request.",
         "data": {
           "leagues": "ESPN and NHL · no key",
           "news": "Headlines for ESPN and football feeds",
           "cricapi_key": "CricketData API key (cricket only)",
           "rugby_key": "Shared API-Sports key",
           "sportsdb_key": "TheSportsDB v1 key (optional badges)",
-          "api_services": "API-Sports services",
-          "cricket": "Cricket · CricketData"
+          "api_services": "Additional or manually selected services",
+          "cricket": "Cricket · CricketData",
+          "merge": "Merge duplicate fixtures",
+          "prefer_free": "Prefer keyless feeds including Jolpica for Formula 1",
+          "failover": "Switch to a backup when a feed fails",
+          "supplement": "Supplement missing badges, events and statistics",
+          "conserve": "Poll overlapping API-Sports feeds hourly",
+          "auto_sources": "Automatically pair ESPN and NHL selections with API-Sports (key required)",
+          "pro_services": "SportsAPI Pro schedules",
+          "pro_key": "SportsAPI Pro key (private use)"
         }
       }
     },
     "error": {
       "empty": "Select at least one competition.",
       "need_cricket": "Enter your API key from cricketdata.org or deselect cricket.",
-      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect all API-Sports services."
+      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect API-Sports services that require a key.",
+      "need_pro": "Enter your key from sportsapipro.com or clear the Pro schedules."
     },
     "abort": {
       "already_configured": "Sports Centre is already configured."
@@ -28,7 +37,7 @@
     "step": {
       "init": {
         "title": "Sports and competitions",
-        "description": "ESPN and NHL need no key. Choose only the services you want. Overlapping feeds can show the same game twice.\\n\\n- Use one [API-Sports key](https://dashboard.api-sports.io/register) for all selected services. Check plan coverage and daily limits for each. Updates every 30 minutes or slower. Formula 1 offers schedules and rankings, without live timing.\\n- Cricket needs a [CricketData key](https://cricketdata.org/).\\n- Optional badges use a [TheSportsDB key](https://www.thesportsdb.com/api.php). Check caching rights.\\n\\nLeave saved keys blank to keep them. Deselect all services from a provider to remove its score key.",
+        "description": "ESPN and NHL need no key. Choose only the services you want. Choose your competitions once. Automatic pairing adds API-Sports coverage for selected ESPN and NHL competitions using your shared key. It can include additional leagues. Leave pairing off for manual control.\n\n- Use one [API-Sports key](https://dashboard.api-sports.io/register) for all selected services. Check plan coverage and daily limits for each. Updates every 30 minutes or slower. Rugby League and Rugby Union share one request. Select both to see both codes. Formula 1 can use Jolpica without a key for schedules and standings. Live timing is unavailable.\n- Cricket needs a [CricketData key](https://cricketdata.org/).\n- Optional badges use a [TheSportsDB key](https://www.thesportsdb.com/api.php). Check caching rights.\n\nLeave saved keys blank to keep them. Deselect all services from a provider to remove its score key.\n\n- Optional [SportsAPI Pro](https://sportsapipro.com/) uses a separate key. The free tier shares 100 daily requests across sports. Use only on private dashboards. Both rugby codes share one request.",
         "data": {
           "leagues": "ESPN and NHL · no key",
           "news": "Headlines for ESPN and football feeds",
@@ -36,15 +45,24 @@
           "remove_key": "Remove TheSportsDB key and disable badge lookups",
           "cricapi_key": "CricketData API key (cricket only)",
           "rugby_key": "Shared API-Sports key",
-          "api_services": "API-Sports services",
-          "cricket": "Cricket · CricketData"
+          "api_services": "Additional or manually selected services",
+          "cricket": "Cricket · CricketData",
+          "merge": "Merge duplicate fixtures",
+          "prefer_free": "Prefer keyless feeds including Jolpica for Formula 1",
+          "failover": "Switch to a backup when a feed fails",
+          "supplement": "Supplement missing badges, events and statistics",
+          "conserve": "Poll overlapping API-Sports feeds hourly",
+          "auto_sources": "Automatically pair ESPN and NHL selections with API-Sports (key required)",
+          "pro_services": "SportsAPI Pro schedules",
+          "pro_key": "SportsAPI Pro key (private use)"
         }
       }
     },
     "error": {
       "empty": "Select at least one competition.",
       "need_cricket": "Enter your API key from cricketdata.org or deselect cricket.",
-      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect all API-Sports services."
+      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect API-Sports services that require a key.",
+      "need_pro": "Enter your key from sportsapipro.com or clear the Pro schedules."
     }
   }
 }

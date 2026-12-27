@@ -94,6 +94,60 @@ async def main():
         assert "example-cricket" not in str(account.cache)
         assert account.cache["cricket"]["stale"]
         assert account.next_due["cricket"] - sc.coordinator.monotonic() > 3590
+        # One provider response feeds both rugby codes, even with no other feeds.
+        rugby_options = {**keys, "leagues":["rugby", "rugby_league"], "news":False}
+        rugby = sc.SportsCoordinator(hass, Mock(data={}, options=rugby_options))
+        rugby.schedule_badges = Mock()
+        rugby._api_request = AsyncMock(return_value=[
+            {"id":i, "league":{"name":name}, "teams":{"home":{"name":"A"}, "away":{"name":"B"}}}
+            for i,name in enumerate(["Super League","NRL","Six Nations","State of Origin","EPCR Challenge Cup"],1)])
+        await rugby._async_update_data()
+        rugby._api_request.assert_awaited_once()
+        assert len(rugby.cache["rugby"]["matches"]) == 2
+        assert len(rugby.cache["rugby_league"]["matches"]) == 3
+        assert rugby.cache["rugby_league"]["matches"][0]["sport"] == "rugby_league"
+        race = {"date":"2026-08-01", "raceName":"British GP","Qualifying":{"date":"2026-07-31"}}
+        def jolpica(url):
+            if "standings" not in url:
+                return {"MRData":{"RaceTable":{"Races":[race]}}}
+            kind = "Driver" if "driver" in url else "Constructor"
+            record = {"position":1,kind:{"familyName":"Smith","name":"Team A"},"points":20}
+            return {"MRData":{"StandingsTable":{"StandingsLists":[{kind+"Standings":[record]}]}}}
+        rugby._get = AsyncMock(side_effect=jolpica)
+        rugby._api_request.side_effect = sc.coordinator.api_sports.rejection({"plan":"Free plan example-secret"})
+        await rugby._refresh_key("api_f1")
+        result = rugby.cache["api_f1"]
+        assert "Jolpica" in result["backup"] and "example-secret" not in str(result)
+        assert "1. Smith · 20 pts" in result["racing"] and "1. Team A · 20 pts" in result["racing"]
+        rugby._get = AsyncMock(return_value={"events":[]})
+        await rugby._refresh_key("api_nfl")
+        assert "ESPN" in rugby.cache["api_nfl"]["backup"]
+        assert set(rugby._api_request.call_args.args[2]) == {"date"}
+        assert (await flow.async_step_init({"leagues":[], "api_services":["api_f1"],"news":False}))["data"]["leagues"] == ["api_f1"]
+        pro_opts = {"leagues":["pro_union","pro_league","pro_football"], "news":False, "pro_key":"test-only"}
+        with patch.object(sc.coordinator, "async_get_clientsession", return_value=session):
+            pro = sc.SportsCoordinator(hass, Mock(data={}, options=pro_opts))
+        response.json.side_effect = None
+        response.json.return_value = {"success":True, "events":[
+            {"id":i,"homeTeam":{"name":"Home"},"awayTeam":{"name":"Away"},
+             "homeScore":{"current":0},"awayScore":{"current":8},"status":{"type":"inprogress"},
+             "tournament":{"name":name},"startTimestamp":1737331200}
+            for i,name in enumerate(["Super League","Six Nations"],1)]}
+        response.headers = {"X-RateLimit-Remaining":"90","X-RateLimit-Limit":"100"}
+        pro.schedule_badges = Mock()
+        session.get.reset_mock()
+        await pro._async_update_data()
+        assert session.get.call_count == 2
+        assert all(c.kwargs["headers"]=={"x-api-key":"test-only"} and not c.kwargs["allow_redirects"] for c in session.get.call_args_list)
+        assert pro.cache["pro_league"]["matches"][0]["country"] == "England & France"
+        assert pro.cache["pro_union"]["matches"][0]["home"]["score"] == 0
+        assert pro.cache["pro_union"]["quota"]["remaining"] == 90 and "test-only" not in str(pro.cache)
+        assert pro.next_due["pro_league"]-sc.coordinator.monotonic()>1900
+        checked = schema({"leagues":["nba","eng.1"], "auto_sources":True, "rugby_key":"test-key",
+                          "pro_services":["pro_league"], "pro_key":"test-only"})
+        paired = (await flow.async_step_init(checked))["data"]
+        pair = sc.SportsCoordinator(hass, Mock(data={}, options=paired))
+        assert "api_nba" in pair.keys and "api_football" in pair.keys and "pro_league" in pair.keys
         configured = Mock(data=entry.data, options=options)
         with patch.object(sc.coordinator, "async_get_clientsession"):
             multi = sc.SportsCoordinator(hass, configured)

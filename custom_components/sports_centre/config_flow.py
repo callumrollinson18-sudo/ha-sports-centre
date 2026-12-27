@@ -4,7 +4,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.core import callback
 from .const import (DOMAIN, LEAGUES, CONF_LEAGUES, CONF_NEWS, DEFAULT_LEAGUES,
-                    SPORTS, SPORT_NAMES, API_SERVICES)
+                    SPORTS, SPORT_NAMES, API_SERVICES, PROVIDER_DEFAULTS, PARTNERS, PRO_FEEDS)
 
 
 def password():
@@ -15,16 +15,20 @@ def fields(values):
     selected = values.get(CONF_LEAGUES, DEFAULT_LEAGUES)
     def choices(keys):
         return selector.SelectSelector(selector.SelectSelectorConfig(
-            options=[{"value": k, "label": LEAGUES[k] if k in API_SERVICES else
+            options=[{"value": k, "label": LEAGUES[k] if k in API_SERVICES or k in PRO_FEEDS else
                       f"{SPORT_NAMES[SPORTS[k]]} · {LEAGUES[k]}"} for k in keys],
             multiple=True, mode=selector.SelectSelectorMode.LIST))
 
-    free = [k for k in LEAGUES if k not in API_SERVICES and k != "cricket"]
+    free = [k for k in LEAGUES if k not in API_SERVICES and k not in PRO_FEEDS and k != "cricket"]
     return {
         vol.Optional(CONF_LEAGUES, default=[k for k in selected if k in free]): choices(free),
         vol.Required(CONF_NEWS, default=values.get(CONF_NEWS, True)): bool,
         vol.Optional("api_services", default=[k for k in selected if k in API_SERVICES]): choices(API_SERVICES),
+        **{vol.Optional(k, default=values.get(k, default)): bool
+           for k, default in PROVIDER_DEFAULTS.items()},
         vol.Optional("rugby_key"): password(),
+        vol.Optional("pro_services", default=[k for k in selected if k in PRO_FEEDS]): choices(PRO_FEEDS),
+        vol.Optional("pro_key"): password(),
         vol.Optional("cricket", default="cricket" in selected): bool,
         vol.Optional("cricapi_key"): password(),
         vol.Optional("sportsdb_key"): password(),
@@ -35,18 +39,28 @@ def credentials(submission, saved):
     """Blank masked inputs retain stored keys. Deselecting a feed deletes its key."""
     selected = list(dict.fromkeys([*submission.get(CONF_LEAGUES, []),
                                    *submission.get("api_services", []),
+                                   *submission.get("pro_services", []),
                                    *(["cricket"] if submission.get("cricket") else [])]))
     submission[CONF_LEAGUES] = selected
     errors = {} if selected else {CONF_LEAGUES: "empty"}
     options = dict(saved)
+    for key, default in PROVIDER_DEFAULTS.items():
+        if submission.get(key, default) == default:
+            options.pop(key, None)
+        else:
+            options[key] = submission[key]
+    auto = options.get("auto_sources") and any(k in PARTNERS for k in selected)
     for feed, field, enabled in (
+        ("pro", "pro_key", any(k in PRO_FEEDS for k in selected)),
         ("cricket", "cricapi_key", "cricket" in selected),
-        ("rugby", "rugby_key", any(k in API_SERVICES for k in selected)),
+        ("rugby", "rugby_key", auto or any(k in API_SERVICES for k in selected)),
     ):
         if not enabled:
             options.pop(field, None)
             continue
         value = (submission.get(field) or "").strip() or saved.get(field)
+        if field == "rugby_key" and not auto and not value and not any(k in API_SERVICES and k != "api_f1" for k in selected):
+            continue
         if not value or not value.isascii() or not value.isprintable():
             errors[field] = "need_" + feed
         else:

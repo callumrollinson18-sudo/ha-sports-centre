@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import re
 
 from .normalize import score
+from .regions import cricket_label
 
 
 def timestamp(value):
@@ -49,7 +50,9 @@ def cricket_matches(payload):
             if batting.casefold() in teams:
                 teams[batting.casefold()]["score"] = total
         home, away = teams.values()
+        tournament, country = cricket_label(item, names)
         matches.append({"id": "cricket:"+str(item["id"]), "sport":"cricket", "league":"cricket",
+                        "tournament":tournament, "country":country,
                         "start":timestamp(item.get("dateTimeGMT")), "state":state,
                         "status":item.get("status") or state.title(), "clock":"",
                         "home":home, "away":away, "innings":innings, "events":[]})
@@ -77,6 +80,7 @@ def rugby_matches(payload):
         match = {"id": "rugby:"+str(game["id"]), "sport":"rugby_union", "league":"rugby",
                  "start":timestamp(game.get("date")), "state":state, "clock":"",
                  "status":code or status.get("long") or state.title(),
+                 "country":game.get("country") or league.get("country"),
                  "tournament":league.get("name") or "", "events":[]}
         for side in ("home","away"):
             team = teams[side]

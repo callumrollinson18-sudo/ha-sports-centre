@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from .account_feeds import timestamp, rugby_matches
 from .const import SPORTS
 from .normalize import score
+from .regions import region
 
 
 def state_for(code):
@@ -17,8 +18,11 @@ def state_for(code):
 
 
 def games(key, rows):
-    if key == "rugby":
-        return rugby_matches({"response": rows})
+    if key in ("rugby", "rugby_league"):
+        matches = rugby_matches({"response": [r for r in rows if is_league(r) == (key == "rugby_league")]})
+        for match in matches:
+            match.update(sport=SPORTS[key], league=key, country=region(SPORTS[key], match["tournament"], match["country"]))
+        return matches
     matches = []
     for row in rows:
         game = row.get("fixture") or row.get("game") or row
@@ -53,6 +57,7 @@ def games(key, rows):
             clock = f"{code} {clock}"
         match = dict(id=f"{key}:{game['id']}", sport=SPORTS[key], league=key,
                      start=start, state=state, status=code, clock=str(clock),
+                     country=region(SPORTS[key], title, row.get("country") or (league.get("country") if isinstance(league, dict) else "")),
                      tournament=str(title or row.get("category") or ""), events=[], lines=[])
         scores = row.get("goals") or row.get("scores") or {}
         for side, team in (("home", home), ("away", away)):
@@ -111,4 +116,67 @@ def ranking(rows, field):
             value = row.get("time") or row.get("points")
             suffix = f" · {value}" if value is not None else ""
             lines.append(f"{row.get('position') or '–'}. {name}{suffix}")
+    return lines
+
+
+class FeedError(ValueError):
+    """Only fixed, non-sensitive messages may be shown to users."""
+
+
+def rejection(errors):
+    message = str(errors).lower()
+    for tokens, reason in (
+        (("quota", "request limit", "rate limit", "too many", "requests per"), "Request limit reached"),
+        (("subscription", "plan", "access to", "not subscribed"), "Plan restricts access"),
+        (("api key", "token", "api-key", "apisports-key"), "API key rejected"),
+        (("season", "parameter", "date", "league"), "Date, season or league rejected"),
+    ):
+        if any(t in message for t in tokens):
+            return FeedError(reason)
+    return FeedError("Provider rejected request")
+
+
+def is_league(row):
+    """Prefer explicit code hints over ambiguous competition names."""
+    import re
+    league = row.get("league") or {}
+    code = str(league.get("code") or league.get("sport") or row.get("sport") or "").lower()
+    name = str(league.get("name") or "").lower()
+    if "union" in code or "union" in name or "epcr" in name or "european rugby" in name:
+        return False
+    if "rugby league" in code or "rugby_league" in code:
+        return True
+    if re.search(r"\b(nrlw?|rfl|nsw cup|queensland cup|state of origin|rugby league|super league|four nations)\b", name):
+        return True
+    country = (row.get("country") or {}).get("name", "")
+    return country in ("England", "United Kingdom", "Great Britain") and name in (
+        "championship", "league one", "league 1", "challenge cup")
+
+
+def jolpica_weekend(payload, now):
+    races = payload["MRData"]["RaceTable"]["Races"]
+    if not races:
+        raise FeedError("No races published")
+    race = next((r for r in races if r["date"] >= now.date().isoformat()), races[-1])
+    lines = [race["raceName"]]
+    sessions = []
+    for key, label in (("FirstPractice", "Practice 1"), ("SecondPractice", "Practice 2"),
+                       ("ThirdPractice", "Practice 3"), ("SprintQualifying", "Sprint qualifying"),
+                       ("Sprint", "Sprint"), ("Qualifying", "Qualifying"), ("Race", "Race")):
+        item = race if key == "Race" else race.get(key)
+        if item and item.get("date"):
+            time = " " + item["time"][:5] + " UTC" if item.get("time") else ""
+            sessions.append(f"{item['date']}{time} · {label}")
+    return lines + sorted(sessions)
+
+
+def jolpica_table(payload, kind):
+    tables = payload["MRData"]["StandingsTable"]["StandingsLists"]
+    if not tables:
+        return []
+    lines = []
+    for row in tables[0][kind + "Standings"][:10]:
+        team = row[kind]
+        name = team["familyName"] if kind == "Driver" else team["name"]
+        lines.append(f"{row['position']}. {name} · {row['points']} pts")
     return lines

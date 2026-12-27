@@ -90,3 +90,30 @@ class ApiSportsTests(unittest.TestCase):
         self.assertEqual(results, [race])
         self.assertIn("Qualifying", lines[1])
         self.assertEqual(api.ranking([{"driver": {"name": "A"}, "position": 1, "points": 0}], "driver"), ["1. A · 0"])
+
+    def test_rugby_codes(self):
+        for name in ("Super League", "Championship", "League One", "Challenge Cup",
+                     "NRL", "State of Origin", "Rugby League World Cup"):
+            self.assertTrue(api.is_league({"country":{"name":"England"}, "league":{"name":name}}))
+        for name in ("Six Nations", "EPCR Challenge Cup", "United Rugby Championship", "RFU Championship"):
+            self.assertFalse(api.is_league({"country":{"name":"England"}, "league":{"name":name}}))
+
+    def test_safe_rejections(self):
+        for message, expected in [("subscription", "Plan"), ("quota", "limit"),
+                                  ("season", "season"), ("api key", "key")]:
+            reason = str(api.rejection({message:"example-secret"}))
+            self.assertIn(expected, reason)
+            self.assertNotIn("example-secret", reason)
+
+    def test_pro_cricket_and_regions(self):
+        pro = importlib.import_module("sports_test.pro")
+        event = {"id": 123, "tournament": "Indian Premier League",
+                 "homeTeam":{"name":"Home"}, "awayTeam":{"name":"Away"},
+                 "startTimestamp":1792798200,"status":{"type":"inprogress"},
+                 "awayScore":{"current":248, "innings":{"inning1":{"score":248,"wickets":2,"overs":41.3}}}}
+        game, = pro.matches("pro_cricket", [event], api.datetime.now(api.timezone.utc))
+        self.assertEqual(game["innings"], ["Away 248/2 (41.3 ov)"])
+        self.assertEqual(game["country"], "India")
+        self.assertEqual(feeds.cricket_label({}, ["India","England"])[1], "International")
+        self.assertEqual(feeds.cricket_label({}, ["Home","Away"])[1], "")
+        self.assertEqual(api.region("football", "Premier League", "England"), "England")
