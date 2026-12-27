@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1
+- Keep fixtures first in All sports. Show the race weekend and standings only when Formula 1 is the sole sport in view.
+
 ## 1.3.0
 - Merge overlapping games and alerts on the dashboard. Add controls for pairing, failover, data supplementation and request frequency.
 - Support optional SportsAPI Pro schedules with one shared allowance and a masked key field.

@@ -242,6 +242,21 @@ with sync_playwright() as engine:
     page.locator(".shell").evaluate("el=>el.classList.add('hide-events')")
     assert page.locator(".racing article").is_visible()
     assert not page.locator(".layout").is_visible()
+    page.evaluate("""() => {
+      card.hass={states:{...card._hass.states, hockey:{entity_id:"hockey",last_updated:24,
+        attributes:{sports_centre:true,competition:"nhl",sport:"nhl",competition_name:"NHL",matches:[]}}}};
+    }""")
+    for width in (375,1625):
+        page.set_viewport_size({"width":width,"height":900})
+        page.locator('[data-filter="all"]').click()
+        assert page.locator(".layout").is_visible()
+        assert not page.locator(".racing").is_visible()
+        page.locator("select").select_option("api_f1")
+        assert "British GP" in page.locator(".racing").inner_text()
+        page.locator("select").select_option("")
+        assert not page.locator(".racing").is_visible()
+        page.locator('[data-filter="f1"]').click()
+        assert page.locator(".racing").is_visible()
     page.evaluate('selection(24,["nhl"])')
     assert page.locator(".layout").is_visible()
     assert not errors, errors
