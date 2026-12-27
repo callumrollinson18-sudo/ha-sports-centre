@@ -43,8 +43,8 @@ async def main():
         schema = SportsCentreConfigFlow._schema({})
         assert not set(selected).intersection(schema({})["leagues"])
         assert schema({"leagues": selected})["leagues"] == selected
-        requested = {"leagues": ["cricket", "rugby"], "news": True}
-        errors = (await flow.async_step_init(requested))["errors"]
+        requested = {"leagues": [], "api_services": ["rugby"], "cricket": True, "news": True}
+        errors = (await flow.async_step_init(dict(requested)))["errors"]
         assert errors == {"cricapi_key": "need_cricket", "rugby_key": "need_rugby"}
         keys = {"cricapi_key": "example-cricket", "rugby_key": "example-rugby"}
         submitted = schema({**requested, **keys})
@@ -54,19 +54,21 @@ async def main():
         setup.hass = hass
         setup.context = {"source": "user"}
         created = await setup.async_step_user(submitted)
-        assert created["options"] == keys and created["data"] == requested
+        assert created["options"] == keys and created["data"] == {"leagues":["rugby","cricket"], "news":True}
         saved = (await flow.async_step_init(submitted))["data"]
         hass.config_entries.async_get_known_entry.return_value = Mock(data=entry.data, options=saved)
-        assert (await flow.async_step_init(requested))["data"] == saved
+        assert (await flow.async_step_init(dict(requested)))["data"] == saved
+        switched = (await flow.async_step_init(schema({"leagues":[], "api_services":["api_hockey"]})))["data"]
+        assert switched["rugby_key"] == keys["rugby_key"] and "cricapi_key" not in switched
         removed = (await flow.async_step_init({"leagues":["nhl"], "news":False}))["data"]
         assert not keys.keys() & removed.keys()
         session = Mock()
-        response = AsyncMock(status=200)
+        response = AsyncMock(status=200, headers={"x-ratelimit-requests-remaining":"9"})
         session.get.return_value.__aenter__ = AsyncMock(return_value=response)
         session.get.return_value.__aexit__ = AsyncMock(return_value=False)
         with patch.object(sc.coordinator, "async_get_clientsession", return_value=session):
             account = sc.SportsCoordinator(hass, Mock(data=entry.data, options=saved))
-        assert account.keys == ["cricket", "rugby"]
+        assert account.keys == ["rugby", "cricket"]
         for sport, body in [("rugby", {"response":[]}), ("cricket", {"data":[], "status":"success"})]:
             response.json.return_value = body
             await account._refresh_key(sport)
@@ -78,6 +80,13 @@ async def main():
                 assert kwargs["headers"]["x-apisports-key"] == keys["rugby_key"]
             else:
                 assert kwargs["params"]["apikey"] == keys["cricapi_key"]
+        assert account.cache["rugby"]["quota"]["remaining"] == 9
+        response.headers["x-ratelimit-requests-remaining"] = "0"
+        response.json.return_value = {"response":[]}
+        await account._refresh_key("rugby")
+        calls = session.get.call_count
+        await account._refresh_key("rugby")
+        assert session.get.call_count == calls
         response.json.side_effect = ValueError("example-cricket")
         with patch.object(sc.coordinator._LOGGER, "warning") as warning:
             await account._refresh_key("cricket")

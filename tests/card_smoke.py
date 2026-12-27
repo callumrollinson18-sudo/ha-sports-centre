@@ -229,5 +229,18 @@ with sync_playwright() as engine:
     assert page.locator(".tab").all_text_contents() == ["All sports","NHL"]
     assert page.locator(".tab.active").inner_text() == "All sports"
     assert not errors, errors
+    page.evaluate("""() => {
+      card.hass={states:{race:{entity_id:"race",last_updated:23,attributes:{
+        sports_centre:true,competition:"api_f1",sport:"f1",sport_name:"Formula 1",
+        competition_name:"Formula 1",matches:[],racing:["British GP","Qualifying"]}}}};
+    }""")
+    page.locator('[data-filter="f1"]').click()
+    assert "Live timing unavailable" in page.locator(".racing").inner_text()
+    page.locator(".live-only").uncheck()
+    assert "British GP" in page.locator(".racing").inner_text()
+    assert not page.locator(".layout").is_visible()
+    page.evaluate('selection(24,["nhl"])')
+    assert page.locator(".layout").is_visible()
+    assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

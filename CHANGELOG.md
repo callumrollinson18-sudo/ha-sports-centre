@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- Select from 12 experimental API-Sports services with one key. Existing rugby keys carry over.
+- Add daily allowance sensors and slow polling as remaining requests drop.
+- Display Formula 1 schedules and rankings, volleyball sets, MMA results and selected football statistics.
+
 ## 1.1.1
 - Use configured competitions to populate sport tabs and the competition menu during partial sensor loads.
 - Keep selections visible on empty match days and return to All sports when the active sport is removed.

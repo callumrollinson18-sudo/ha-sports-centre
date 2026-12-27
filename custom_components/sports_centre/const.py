@@ -1,5 +1,5 @@
 DOMAIN = "sports_centre"
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 FOOTBALL = {
     "eng.1": "Premier League",
     "eng.2": "Championship",
@@ -30,4 +30,25 @@ SPORTS = {**dict.fromkeys(FOOTBALL, "football"), "nhl": "nhl",
 CONF_LEAGUES = "leagues"
 CONF_NEWS = "news"
 
-ACCOUNT_FEEDS = {"cricket": "cricapi_key", "rugby": "rugby_key"}
+# Display name, dashboard sport, API host prefix and schedule resource.
+API_SERVICES = {
+    "api_football": ("Football", "football", "v3.football", "fixtures"),
+    "api_afl": ("AFL", "afl", "v1.afl", "games"),
+    "api_baseball": ("Baseball", "baseball", "v1.baseball", "games"),
+    "api_basketball": ("Basketball", "basketball", "v1.basketball", "games"),
+    "api_f1": ("Formula 1", "f1", "v1.formula-1", "races"),
+    "api_handball": ("Handball", "handball", "v1.handball", "games"),
+    "api_hockey": ("Ice hockey", "nhl", "v1.hockey", "games"),
+    "api_mma": ("MMA", "mma", "v1.mma", "fights"),
+    "api_nba": ("NBA", "basketball", "v2.nba", "games"),
+    "api_nfl": ("NFL", "american_football", "v1.american-football", "games"),
+    "rugby": ("Rugby", "rugby_union", "v1.rugby", "games"),
+    "api_volleyball": ("Volleyball", "volleyball", "v1.volleyball", "games"),
+}
+for key, (label, sport, _, _) in API_SERVICES.items():
+    SPORTS[key] = sport
+    SPORT_NAMES.setdefault(sport, label)
+    LEAGUES[key] = f"{label} · API-Sports"
+
+# Retain the original storage field so existing installations keep their key.
+ACCOUNT_FEEDS = {"cricket": "cricapi_key", **dict.fromkeys(API_SERVICES, "rugby_key")}

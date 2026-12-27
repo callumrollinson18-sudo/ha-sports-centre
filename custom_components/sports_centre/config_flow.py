@@ -4,7 +4,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.core import callback
 from .const import (DOMAIN, LEAGUES, CONF_LEAGUES, CONF_NEWS, DEFAULT_LEAGUES,
-                    SPORTS, SPORT_NAMES, ACCOUNT_FEEDS)
+                    SPORTS, SPORT_NAMES, API_SERVICES)
 
 
 def password():
@@ -12,28 +12,38 @@ def password():
 
 
 def fields(values):
-    choices = []
-    for key, label in LEAGUES.items():
-        suffix = " (API key required)" if key in ACCOUNT_FEEDS else ""
-        choices.append({"value": key, "label": f"{SPORT_NAMES[SPORTS[key]]} · {label}{suffix}"})
+    selected = values.get(CONF_LEAGUES, DEFAULT_LEAGUES)
+    def choices(keys):
+        return selector.SelectSelector(selector.SelectSelectorConfig(
+            options=[{"value": k, "label": LEAGUES[k] if k in API_SERVICES else
+                      f"{SPORT_NAMES[SPORTS[k]]} · {LEAGUES[k]}"} for k in keys],
+            multiple=True, mode=selector.SelectSelectorMode.LIST))
+
+    free = [k for k in LEAGUES if k not in API_SERVICES and k != "cricket"]
     return {
-        vol.Required(CONF_LEAGUES, default=list(values.get(CONF_LEAGUES, DEFAULT_LEAGUES))):
-            selector.SelectSelector(selector.SelectSelectorConfig(
-                options=choices, multiple=True, mode=selector.SelectSelectorMode.LIST)),
+        vol.Optional(CONF_LEAGUES, default=[k for k in selected if k in free]): choices(free),
         vol.Required(CONF_NEWS, default=values.get(CONF_NEWS, True)): bool,
-        vol.Optional("cricapi_key"): password(),
+        vol.Optional("api_services", default=[k for k in selected if k in API_SERVICES]): choices(API_SERVICES),
         vol.Optional("rugby_key"): password(),
+        vol.Optional("cricket", default="cricket" in selected): bool,
+        vol.Optional("cricapi_key"): password(),
         vol.Optional("sportsdb_key"): password(),
     }
 
 
 def credentials(submission, saved):
     """Blank masked inputs retain stored keys. Deselecting a feed deletes its key."""
-    selected = submission[CONF_LEAGUES]
+    selected = list(dict.fromkeys([*submission.get(CONF_LEAGUES, []),
+                                   *submission.get("api_services", []),
+                                   *(["cricket"] if submission.get("cricket") else [])]))
+    submission[CONF_LEAGUES] = selected
     errors = {} if selected else {CONF_LEAGUES: "empty"}
     options = dict(saved)
-    for feed, field in ACCOUNT_FEEDS.items():
-        if feed not in selected:
+    for feed, field, enabled in (
+        ("cricket", "cricapi_key", "cricket" in selected),
+        ("rugby", "rugby_key", any(k in API_SERVICES for k in selected)),
+    ):
+        if not enabled:
             options.pop(field, None)
             continue
         value = (submission.get(field) or "").strip() or saved.get(field)

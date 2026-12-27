@@ -10,7 +10,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from aiohttp import ClientResponseError
 
-from .account_feeds import cricket_matches, rugby_matches
+from .account_feeds import cricket_matches
+from . import api_sports
+from .const import API_SERVICES
 from .const import ACCOUNT_FEEDS, DOMAIN, DEFAULT_LEAGUES, SPORTS, EXTRA_LEAGUES, CONF_LEAGUES, CONF_NEWS
 from .normalize import espn_matches, nhl_matches, parse_time
 
@@ -36,6 +38,9 @@ class SportsCoordinator(DataUpdateCoordinator):
         self.session = async_get_clientsession(hass)
         if settings.get(CONF_NEWS, True) and any(k not in ACCOUNT_FEEDS for k in self.keys):
             self.keys.append("news")
+        self.usage = hass.data[DOMAIN].setdefault("api_usage", {}).setdefault(entry.entry_id, {})
+        self.totals = {}
+        self.racing = []
         self.cache = {}
         self.next_due = {}
         self.previous = {}
@@ -68,24 +73,94 @@ class SportsCoordinator(DataUpdateCoordinator):
             raise ValueError("Missing ESPN events")
         return espn_matches(payload, key, self.previous.get(key))
 
+    async def _api_request(self, key, resource, params):
+        now = datetime.now(timezone.utc)
+        day = now.date().isoformat()
+        if self.usage.get(key, {}).get("day") != day:
+            self.usage[key] = dict(day=day, requests=0, remaining=None, limit=None)
+        usage = self.usage[key]
+        if usage["remaining"] == 0:
+            raise ValueError("Daily allowance exhausted")
+        host = API_SERVICES[key][2]
+        url = f"https://{host}.api-sports.io/{resource}"
+        headers = {"x-apisports-key": self.entry.options["rugby_key"]}
+        async with self.sem, asyncio.timeout(18):
+            usage["requests"] += 1
+            if usage["remaining"] is not None:
+                usage["remaining"] -= 1
+            async with self.session.get(url, params=params, headers=headers, allow_redirects=False) as response:
+                for field in ("limit", "remaining"):
+                    value = response.headers.get("x-ratelimit-requests-" + field)
+                    if isinstance(value, str) and value.isdecimal():
+                        usage[field] = int(value)
+                if response.status != 200:
+                    response.raise_for_status()
+                    raise ValueError("Unexpected response")
+                payload = await response.json(content_type=None)
+                if payload.get("errors") or not isinstance(payload.get("response"), list):
+                    raise ValueError("Provider rejected request")
+                return payload["response"]
+
+    async def _api_scores(self, key):
+        now = datetime.now(timezone.utc)
+        params = {"date": now.date().isoformat()}
+        if key == "api_nfl":
+            params.update(league=1, season=now.year - int(now.month < 3))
+        if key == "api_f1":
+            params = {"season": now.year}
+        rows = await self._api_request(key, API_SERVICES[key][3], params)
+        if key == "api_f1":
+            lines, results = api_sports.weekend(rows, now)
+            sections = [("Drivers", "drivers", params, "driver"), ("Constructors", "teams", params, "team")]
+            for race in reversed(results):
+                title = race["competition"]["name"] + " · " + race["type"]
+                sections.append((title, "races", {"race": race["id"]}, "driver"))
+            for title, resource, query, field in sections:
+                try:
+                    data = await self._api_request(key, "rankings/" + resource, query)
+                    ranking = api_sports.ranking(data, field)
+                except Exception:
+                    lines.append(title + " unavailable")
+                    break
+                if ranking:
+                    lines.extend([title, *ranking])
+            self.racing = lines
+            return []
+        games = api_sports.games(key, rows)
+        # Prefer live games and the nearest starts on busy worldwide schedules.
+        def priority(game):
+            start = parse_time(game["start"]) or now
+            return (game["state"] != "live", abs((start - now).total_seconds()))
+        games.sort(key=priority)
+        self.totals[key] = len(games)
+        games = games[:16]
+        if key == "api_football" and games and games[0]["state"] == "live":
+            match = games[0]
+            try:
+                rows = await self._api_request(key, "fixtures/statistics", {"fixture": match["id"].split(":")[-1]})
+                stats = api_sports.statistics(rows)
+                for label in ("Ball Possession", "Shots on Goal", "Corner Kicks"):
+                    values = [stats.get(match[side]["name"], {}).get(label) for side in ("home", "away")]
+                    if None not in values:
+                        match["lines"].append(f"{label} · {values[0]} / {values[1]}")
+            except Exception:
+                # A plan can allow scores but exclude statistics.
+                pass
+        return games
+
     async def _account_scores(self, key):
-        token = self.entry.options[ACCOUNT_FEEDS[key]]
-        if key == "cricket":
-            url = "https://api.cricapi.com/v1/currentMatches"
-            params = {"apikey": token, "offset": 0}
-            headers = {}
-            parse = cricket_matches
-        else:
-            url = "https://v1.rugby.api-sports.io/games"
-            params = {"date": datetime.now(timezone.utc).date().isoformat()}
-            headers = {"x-apisports-key": token}
-            parse = rugby_matches
+        if key in API_SERVICES:
+            return await self._api_scores(key)
+        token = self.entry.options["cricapi_key"]
+        url = "https://api.cricapi.com/v1/currentMatches"
+        params = {"apikey": token, "offset": 0}
+        headers = {}
         async with self.sem, asyncio.timeout(18):
             async with self.session.get(url, params=params, headers=headers, allow_redirects=False) as response:
                 if response.status != 200:
                     response.raise_for_status()
                     raise ValueError("Redirect refused")
-                return parse(await response.json(content_type=None))
+                return cricket_matches(await response.json(content_type=None))
 
     async def _scoreboard(self, key):
         if key in ACCOUNT_FEEDS:
@@ -217,6 +292,10 @@ class SportsCoordinator(DataUpdateCoordinator):
                     "matches": [public_match(m) for m in games],
                     "events": events, "live": live, "updated": stamp, "stale": False, "error": "",
                 }
+                if key == "api_f1":
+                    self.cache[key]["racing"] = self.racing
+                elif key in API_SERVICES:
+                    self.cache[key]["total_matches"] = self.totals[key]
                 delay = 60 if imminent else 600
                 if live:
                     # Allow for HA rounding the next scheduled poll to whole seconds.
@@ -242,6 +321,16 @@ class SportsCoordinator(DataUpdateCoordinator):
             if key in ACCOUNT_FEEDS:
                 # Respect small quotas even when a provider returns an HTTP 200 error.
                 delay = 3600 if self.cache.get(key, {}).get("stale") else 1800
+                if key in API_SERVICES:
+                    usage = self.usage.get(key, {})
+                    self.cache[key]["quota"] = dict(usage)
+                    cost = {"api_f1": 5, "api_football": 2}.get(key, 1)
+                    delay = max(delay, 10800 if key == "api_f1" else 1800)
+                    if (left := usage.get("remaining")) is not None:
+                        now = datetime.now(timezone.utc)
+                        midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                        seconds = (midnight - now).total_seconds()
+                        delay = seconds if not left else max(delay, seconds / (left // cost + 1))
                 self.next_due[key] = monotonic() + delay
 
     async def _async_update_data(self):

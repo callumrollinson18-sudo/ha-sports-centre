@@ -3,20 +3,22 @@
     "step": {
       "user": {
         "title": "Sports Centre",
-        "description": "ESPN and NHL scores need no key. Cricket and rugby union are experimental. Each requires its own account and polls about every 30 minutes. Check free plan limits and coverage.\n\n- Cricket requires a [CricketData API key](https://cricketdata.org/).\n- Rugby union requires an [API-Sports Rugby key](https://dashboard.api-sports.io/register).\n- Optional fallback badges use a [TheSportsDB v1 key](https://www.thesportsdb.com/api.php). Check your plan permits caching.",
+        "description": "ESPN and NHL need no key. Choose only the services you want. Overlapping feeds can show the same game twice.\\n\\n- Use one [API-Sports key](https://dashboard.api-sports.io/register) for all selected services. Check plan coverage and daily limits for each. Updates every 30 minutes or slower. Formula 1 offers schedules and rankings, without live timing.\\n- Cricket needs a [CricketData key](https://cricketdata.org/).\\n- Optional badges use a [TheSportsDB key](https://www.thesportsdb.com/api.php). Check caching rights.",
         "data": {
-          "leagues": "Sports and competitions",
+          "leagues": "ESPN and NHL · no key",
           "news": "Headlines for ESPN and football feeds",
           "cricapi_key": "CricketData API key (cricket only)",
-          "rugby_key": "API-Sports key (rugby union only)",
-          "sportsdb_key": "TheSportsDB v1 key (optional badges)"
+          "rugby_key": "Shared API-Sports key",
+          "sportsdb_key": "TheSportsDB v1 key (optional badges)",
+          "api_services": "API-Sports services",
+          "cricket": "Cricket · CricketData"
         }
       }
     },
     "error": {
       "empty": "Select at least one competition.",
       "need_cricket": "Enter your API key from cricketdata.org or deselect cricket.",
-      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect rugby union."
+      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect all API-Sports services."
     },
     "abort": {
       "already_configured": "Sports Centre is already configured."
@@ -26,21 +28,23 @@
     "step": {
       "init": {
         "title": "Sports and competitions",
-        "description": "ESPN and NHL scores need no key. Cricket and rugby union are experimental. Each requires its own account and polls about every 30 minutes. Check free plan limits and coverage.\n\n- Cricket requires a [CricketData API key](https://cricketdata.org/).\n- Rugby union requires an [API-Sports Rugby key](https://dashboard.api-sports.io/register).\n- Optional fallback badges use a [TheSportsDB v1 key](https://www.thesportsdb.com/api.php). Check your plan permits caching.\n\nLeave key fields blank to keep saved keys. Deselecting cricket or rugby removes its key. Saving reloads Sports Centre.",
+        "description": "ESPN and NHL need no key. Choose only the services you want. Overlapping feeds can show the same game twice.\\n\\n- Use one [API-Sports key](https://dashboard.api-sports.io/register) for all selected services. Check plan coverage and daily limits for each. Updates every 30 minutes or slower. Formula 1 offers schedules and rankings, without live timing.\\n- Cricket needs a [CricketData key](https://cricketdata.org/).\\n- Optional badges use a [TheSportsDB key](https://www.thesportsdb.com/api.php). Check caching rights.\\n\\nLeave saved keys blank to keep them. Deselect all services from a provider to remove its score key.",
         "data": {
-          "leagues": "Sports and competitions",
+          "leagues": "ESPN and NHL · no key",
           "news": "Headlines for ESPN and football feeds",
           "sportsdb_key": "TheSportsDB v1 key (optional badges)",
           "remove_key": "Remove TheSportsDB key and disable badge lookups",
           "cricapi_key": "CricketData API key (cricket only)",
-          "rugby_key": "API-Sports key (rugby union only)"
+          "rugby_key": "Shared API-Sports key",
+          "api_services": "API-Sports services",
+          "cricket": "Cricket · CricketData"
         }
       }
     },
     "error": {
       "empty": "Select at least one competition.",
       "need_cricket": "Enter your API key from cricketdata.org or deselect cricket.",
-      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect rugby union."
+      "need_rugby": "Enter your key from dashboard.api-sports.io or deselect all API-Sports services."
     }
   }
 }

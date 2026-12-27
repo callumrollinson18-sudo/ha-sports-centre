@@ -1,8 +1,8 @@
 # Sports Centre for Home Assistant
 
-A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scores, rotating scoreboard, scrolling headlines, and match events. The default sports require no account. Optional cricket and rugby union feeds require provider keys.
+A personal live sports dashboard with football, NHL, NBA, WNBA, NFL and MLB scores, rotating scoreboard, scrolling headlines, and match events. The default sports require no account. Optional CricketData and API-Sports feeds require provider keys.
 
-**Version 1.1.1.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
+**Version 1.2.0.** Live data depends on publicly accessible, unofficially documented upstream feeds, which may be incomplete or change. API access and updates are not guaranteed. The new card has been tested in Chromium with simulated scores.
 
 ## Install with HACS
 
@@ -47,10 +47,14 @@ Select a feed during setup or in **Settings → Devices & services → Sports Ce
 | Selection | Get a key | Coverage |
 | --- | --- | --- |
 | Cricket | [CricketData](https://cricketdata.org/) | First page of current matches, including available innings, wickets and overs. The main score shows each side’s latest matched innings. |
-| Rugby union | [API-Sports dashboard](https://dashboard.api-sports.io/register) | Enable Rugby on your account. Games for the current UTC date, across competitions the provider returns. |
+| API-Sports | [API-Sports dashboard](https://dashboard.api-sports.io/register) | Choose Football, AFL, Baseball, Basketball, Formula 1, Handball, Ice hockey, MMA, NBA, NFL, Rugby or Volleyball. |
 | Alternative badges | [TheSportsDB](https://www.thesportsdb.com/api.php) | Optional v1 badge lookup, independent of the score feeds. |
 
-Cricket and rugby union are experimental. Check free plan availability, competition coverage and delays before signing up. The two feeds provide periodic snapshots without headlines. Each makes about 48 requests per day in continuous operation, with an hour between retries after failures. Reloads and restarts trigger additional requests. The endpoints and current free plans have not been verified live.
+One shared API-Sports key covers the selected services. Existing rugby keys work automatically. Leave the key blank when editing to keep it. Deselect all API-Sports services to remove it. Enable only services covered by your plan. Choosing overlapping sources such as ESPN NBA and API-Sports NBA can show the same game twice.
+
+Account feeds are experimental snapshots without headlines. Live responses, subscription coverage and free plans remain unverified. Each game service shows up to 16 fixtures for the UTC date, prioritising live games then nearby starts. Volleyball includes sets and MMA shows winners when supplied. Football requests statistics for one live fixture per refresh. Formula 1 shows sessions, recent results and top ten rankings when available, without live timing.
+
+Cricket and game feeds normally refresh every 30 minutes (about 48 requests per day, up to 96 for football). Formula 1 refreshes every three hours with up to five calls. Failures back off for at least an hour. Each API-Sports service has a requests remaining diagnostic sensor. Daily headers control polling and zero pauses calls until UTC midnight. Missing headers mean unknown allowance. The local request count resets at UTC day change or HA restart. Reloads and restarts can add requests.
 
 Home Assistant stores keys in the integration’s options. Protect configuration backups. A blank field keeps a saved key. Deselect a score feed and save to remove its key. Use the separate removal checkbox for TheSportsDB. A missing key blocks setup only for its selected sport. Provider access is checked on the first refresh. CricketData receives the key as a query parameter over HTTPS, so redact request URLs before sharing network logs.
 

@@ -52,3 +52,41 @@ class TestAccountFeeds(unittest.TestCase):
             feeds.cricket_matches({"status": "failure", "data": []})
         with self.assertRaises(ValueError):
             feeds.rugby_matches({"errors": {"key": "invalid"}, "response": []})
+
+
+api = importlib.import_module("sports_test.api_sports")
+
+
+class ApiSportsTests(unittest.TestCase):
+    def test_team_scores(self):
+        for service, metric in [("nba", "points"), ("nfl", "total"), ("baseball", "total"),
+                                ("basketball", "total"), ("afl", "score"), ("hockey", None),
+                                ("handball", None), ("volleyball", None), ("football", None)]:
+            with self.subTest(service=service):
+                away = "visitors" if service == "nba" else "away"
+                info = {"id": 1, "status": {"short": 2 if service == "nba" else "LIVE"}}
+                row = {"teams": {"home": {"name": "A"}, away: {"name": "B"}},
+                       "goals" if service == "football" else "scores":
+                           {"home": {metric: 0} if metric else 0, away: {metric: 2} if metric else 2},
+                       "periods": {"first": {"home": 19, "away": 25}}}
+                if service in ("football", "nfl"):
+                    row["fixture" if service == "football" else "game"] = info
+                else:
+                    row.update(info)
+                game, = api.games("api_" + service, [row])
+                self.assertEqual((game["home"]["score"], game["away"]["score"], game["state"]), (0, 2, "live"))
+                if service == "volleyball":
+                    self.assertEqual(game["lines"], ["Sets · 19–25"])
+
+    def test_mma(self):
+        fight = {"id": 7, "status": "Finished", "fighters": {
+            "first": {"name": "A"}, "second": {"name": "B", "winner": True}}, "result": {"method": "KO"}}
+        self.assertEqual(api.games("api_mma", [fight])[0]["lines"], ["Winner · B", "KO"])
+
+    def test_f1(self):
+        race = {"competition": {"name": "British GP"}, "date": "2026-07-04T12:00:00Z",
+                "type": "Qualifying", "status": "Completed", "id": 25}
+        lines, results = api.weekend([race], api.datetime(2026, 7, 5, tzinfo=api.timezone.utc))
+        self.assertEqual(results, [race])
+        self.assertIn("Qualifying", lines[1])
+        self.assertEqual(api.ranking([{"driver": {"name": "A"}, "position": 1, "points": 0}], "driver"), ["1. A · 0"])

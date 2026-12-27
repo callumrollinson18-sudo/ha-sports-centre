@@ -59,7 +59,9 @@ def team_badge(payload, name, sport):
         return re.sub(r"\s+f\.?c\.?$", "", str(value).casefold().strip())
 
     expected = {"nhl": "Ice Hockey", "football": "Soccer", "basketball": "Basketball",
-                "baseball": "Baseball", "american_football": "American Football", "cricket": "Cricket", "rugby_union": "Rugby"}.get(sport)
+                "baseball": "Baseball", "american_football": "American Football", "cricket": "Cricket", "rugby_union": "Rugby",
+                "afl": "Australian Football", "handball": "Handball", "volleyball": "Volleyball",
+                "mma": "Fighting"}.get(sport)
     teams = payload.get("teams") or []
     matches = [t for t in teams if isinstance(t, dict) and t.get("strSport") == expected
                and clean(lookup_name(name)) == clean(t.get("strTeam"))]

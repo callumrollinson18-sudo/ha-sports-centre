@@ -1,11 +1,13 @@
 """Sports Centre sensors."""
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import LEAGUES, SPORTS, SPORT_NAMES
+from homeassistant.const import EntityCategory
+from .const import API_SERVICES, LEAGUES, SPORTS, SPORT_NAMES
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     async_add_entities(SportsSensor(coordinator, entry.entry_id, key) for key in coordinator.keys)
+    async_add_entities(QuotaSensor(coordinator, entry.entry_id, key) for key in coordinator.keys if key in API_SERVICES)
 
 class SportsSensor(CoordinatorEntity, SensorEntity):
     _attr_icon = "mdi:scoreboard"
@@ -40,3 +42,23 @@ class SportsSensor(CoordinatorEntity, SensorEntity):
             "competition_name": LEAGUES.get(self.key, "Headlines"),
             **data,
         }
+
+
+class QuotaSensor(CoordinatorEntity, SensorEntity):
+    """Daily request allowance as reported by each service."""
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:counter"
+
+    def __init__(self, coordinator, entry_id, key):
+        super().__init__(coordinator)
+        self.key = key
+        self._attr_unique_id = f"{entry_id}_{key}_quota"
+        self._attr_name = f"Sports Centre {LEAGUES[key]} requests remaining"
+
+    @property
+    def native_value(self):
+        return self.extra_state_attributes.get("remaining")
+
+    @property
+    def extra_state_attributes(self):
+        return self.coordinator.data.get(self.key, {}).get("quota", {})

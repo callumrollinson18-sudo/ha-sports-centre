@@ -1,4 +1,4 @@
-/* Sports Centre v1.1.1 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.2.0 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -78,7 +78,7 @@
       this._goals=[];
       this._showGoal();
       this._title.textContent = this._config.title;
-      this._title.title="Sports Centre v1.1.1";
+      this._title.title="Sports Centre v1.2.0";
       this._signature = "";
       this._sync();
       this._startTimer();
@@ -199,7 +199,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
 .match.multisport .status{white-space:normal;overflow-wrap:anywhere}
 .match.multisport .score{font-size:14px;padding-inline:4px}
 @media(max-width:520px){.multisport .hero-score{font-size:24px}.tabs .tab{padding:7px 9px}}
-.innings{grid-column:1/-1;font-size:12px;line-height:1.6;color:#bbd7ed;text-align:center;overflow-wrap:anywhere}
+.racing:empty{display:none}.racing{padding:14px;line-height:1.65;overflow-wrap:anywhere}.racing strong{color:#5ce0bb}.innings{grid-column:1/-1;font-size:12px;line-height:1.6;color:#bbd7ed;text-align:center;overflow-wrap:anywhere}
 .cricket .hero-status{max-width:145px;white-space:normal;overflow-wrap:anywhere}
 .hero .cricket .hero-score{font-size:clamp(18px,3vw,32px)}
 .match.cricket{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
@@ -219,6 +219,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
   </div>
   <nav class="sections" aria-label="Dashboard sections"></nav>
   <div class="banner" role="status" aria-live="polite"></div>
+  <section class="racing events"></section>
   <div class="layout">
     <div class="main"><div class="main-head"><strong>Match centre</strong><span class="meta"></span></div><div class="hero"></div><div id="fixtures" class="matchlist"></div><div class="paging"></div></div>
     <aside id="scoreboard" class="sidebar"><div class="side-head"><div><strong></strong><div class="side-sub"></div></div><button class="nav side-next" aria-label="Next competition">›</button></div><div class="side-list"></div><div class="side-progress"></div></aside>
@@ -231,7 +232,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._shell=$(".shell");this._title=$(".brand");this._strap=$(".strap");this._clock=$(".clock");
       this._meta=$(".main-head .meta");this._hero=$(".hero");this._rows=$(".matchlist");this._paging=$(".paging");
       this._sideTitle=$(".side-head strong");this._sideSub=$(".side-sub");this._sideList=$(".side-list");this._sideProgress=$(".side-progress");
-      this._eventList=$(".event-list");this._notice=$(".notice");this._track=$(".ticker-track");
+      this._eventList=$(".event-list");this._notice=$(".notice");this._racing=$(".racing");this._track=$(".ticker-track");
       this._league=$("select");
       this._live=$(".live-only");
       this._tv=$(".tv-mode");
@@ -363,6 +364,7 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
         const sport=this._sourceSport(source);
         sports.set(sport,names[sport]||source.sport_name||sport);
       }
+      if(this._sources.some(s=>s.competition==="api_hockey"))sports.set("nhl","Ice hockey");
       if(!sports.has(this._filter)){
         this._filter="all";
         this._league.value="";
@@ -486,14 +488,16 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
     }
 
     _innings(parent,m){
-      if(!m.innings?.length)return;
+      const lines=m.innings||m.lines;
+      if(!lines?.length)return;
       const summary=make("div","innings");
-      for(const line of m.innings)summary.append(make("div","",line));
+      for(const line of lines)summary.append(make("div","",line));
       parent.append(summary);
     }
     _matchTime(m){
       if(m.state==="scheduled")return timeText(m.start);
       if(m.sport==="cricket")return m.status||m.state;
+      if(m.state==="live"&&m.league.startsWith("api_")&&m.clock)return m.clock;
       if(m.state==="live")return m.status||m.clock||"LIVE";
       if(m.state==="final")return ["football","nhl"].includes(m.sport)?"FT":m.status||"Final";
       return m.status||"—";
@@ -549,8 +553,21 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       this._meta.textContent=live?live+" LIVE · "+games.length+" fixtures":games.length+" fixtures";
       this._feature(games);
       this._renderMain(games); this._renderSidebar(); this._renderEvents(); this._renderTicker();
+      const visible=this._sources.filter(s=>s.competition!=="news" &&
+        (!this._league.value||s.competition===this._league.value) &&
+        (this._filter==="all"||this._sourceSport(s)===this._filter));
+      const racing=visible.find(s=>s.competition==="api_f1");
+      this._racing.replaceChildren();
+      if(racing && (!this._live.checked||visible.length===1)){
+        this._racing.append(make("strong","","Formula 1 · Schedule and rankings"));
+        const lines=this._live.checked?["Live timing unavailable. Turn off Live only for the schedule."]:
+          racing.racing?.length?racing.racing:["No sessions available."];
+        for(const line of lines)this._racing.append(make("div","",line));
+      }
+      for(const el of this.shadowRoot.querySelectorAll(".layout,#events"))
+        el.style.display=racing&&visible.length===1?"none":"";
       const stale=this._sources.filter(s=>s.stale);
-      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name+((s.competition==="cricket"||s.competition==="rugby")?" (check key and plan)":"")).join(", "):"";
+      this._notice.textContent=!this._sources.length?"No Sports Centre sensors found. Add the Sports Centre integration, then reload.":stale.length?"Some feeds unavailable; last known data shown: "+stale.map(s=>s.competition_name+((s.competition==="cricket"||s.competition==="rugby"||s.competition?.startsWith("api_"))?" (check key and plan)":"")).join(", "):"";
     }
     _renderHero(m){
       this._hero.replaceChildren();
