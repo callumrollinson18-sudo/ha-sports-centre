@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- Use the most recently updated available sensor for sport tabs so an older selection cannot hide newly enabled sports during a reload.
+
 ## 1.2.0
 - Select from 12 experimental API-Sports services with one key. Existing rugby keys carry over.
 - Add daily allowance sensors and slow polling as remaining requests drop.

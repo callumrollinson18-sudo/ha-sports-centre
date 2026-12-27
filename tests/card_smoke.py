@@ -242,5 +242,21 @@ with sync_playwright() as engine:
     page.evaluate('selection(24,["nhl"])')
     assert page.locator(".layout").is_visible()
     assert not errors, errors
+    # A previous sensor can still carry the old selection during a reload.
+    import runpy
+    const = runpy.run_path(str(card.parents[1] / "const.py"))
+    selected = {k: dict(sport=v, sport_name=const["SPORT_NAMES"][v],
+                        competition_name=const["LEAGUES"][k]) for k,v in const["SPORTS"].items()}
+    page.evaluate("""selected=>{
+      const state=(key,time,selection)=>({entity_id:key,last_updated:time,state:"0",
+        attributes:{sports_centre:true,competition:key,matches:[],selected_competitions:selection}});
+      card.hass={states:{old:state("eng.1","2026-01-01T00:00:00Z",{"eng.1":selected["eng.1"],nhl:selected.nhl}),
+                         current:state("nhl","2026-01-01T00:01:00Z",selected)}};
+    }""",selected)
+    assert page.locator(".tab").count() == 1+len(set(const["SPORTS"].values())), page.locator(".tab").all_text_contents()
+    for width in (1640,375):
+        page.set_viewport_size({"width":width,"height":850})
+        assert page.locator(".tabs").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    assert not errors, errors
     browser.close()
     print("Card smoke checks passed")

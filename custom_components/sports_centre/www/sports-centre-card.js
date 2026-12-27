@@ -1,4 +1,4 @@
-/* Sports Centre v1.2.0 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.2.1 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -78,7 +78,7 @@
       this._goals=[];
       this._showGoal();
       this._title.textContent = this._config.title;
-      this._title.title="Sports Centre v1.2.0";
+      this._title.title="Sports Centre v1.2.1";
       this._signature = "";
       this._sync();
       this._startTimer();
@@ -312,7 +312,10 @@ button[aria-pressed=true]{background:#16444a;box-shadow:inset 3px 0 var(--accent
       if(signature===this._signature && this._hasRendered)return;
       this._signature=signature; this._hasRendered=true;
       const sources=states.map(s=>s.attributes);
-      const selected=sources.find(s=>s.selected_competitions)?.selected_competitions;
+      // During a reload older sensors can still advertise a previous selection.
+      const latest=states.filter(s=>s.attributes.selected_competitions && s.state!=="unavailable")
+        .reduce((best,s)=>!best || Date.parse(s.last_updated)>Date.parse(best.last_updated)?s:best,null);
+      const selected=latest?.attributes.selected_competitions;
       if(selected && !this._config.entities?.length){
         const byLeague=new Map(sources.map(s=>[s.competition,s]));
         this._sources=Object.entries(selected).map(([competition,info])=>{
