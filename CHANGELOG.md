@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.2
+- Match NHL nicknames with full team names across feeds and treat NHL region labels consistently.
+
 ## 1.3.1
 - Keep fixtures first in All sports. Show the race weekend and standings only when Formula 1 is the sole sport in view.
 

@@ -1,4 +1,4 @@
-/* Sports Centre v1.3.1 — standalone Home Assistant card, no external JS dependencies. */
+/* Sports Centre v1.3.2 — standalone Home Assistant card, no external JS dependencies. */
 (() => {
   "use strict";
   const tag = "sports-centre-card";
@@ -17,11 +17,28 @@
     ["brighton","brighton and hove albion"],["west ham","west ham united"],
     ["nottm forest","nottingham forest"],["psg","paris saint germain"]
   ]);
-  function teamKey(team,sport){
+  // Only resolve nicknames within the NHL. Other hockey leagues reuse them.
+  const nhlNames=new Map();
+  for(const [city,nickname] of [
+    ["anaheim","ducks"],["boston","bruins"],["buffalo","sabres"],["calgary","flames"],
+    ["carolina","hurricanes"],["chicago","blackhawks"],["colorado","avalanche"],["columbus","blue jackets"],
+    ["dallas","stars"],["detroit","red wings"],["edmonton","oilers"],["florida","panthers"],
+    ["los angeles","kings"],["minnesota","wild"],["montreal","canadiens"],["nashville","predators"],
+    ["new jersey","devils"],["new york","islanders"],["new york","rangers"],["ottawa","senators"],
+    ["philadelphia","flyers"],["pittsburgh","penguins"],["san jose","sharks"],["seattle","kraken"],
+    ["st louis","blues"],["tampa bay","lightning"],["toronto","maple leafs"],["utah","mammoth"],
+    ["vancouver","canucks"],["vegas","golden knights"],["washington","capitals"],["winnipeg","jets"]
+  ])nhlNames.set(city+" "+nickname,nickname);
+  function teamKey(team,m){
+    const sport=m.sport;
     const clean=(team?.name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
       .toLowerCase().replace(/&/g," and ").replace(/[^\p{L}\p{N}]+/gu," ")
       .replace(/\b(fc|afc)\b/g," ").replace(/\butd\b/g,"united").trim().replace(/ +/g," ");
     if(!clean||["tbd","unknown","tba"].includes(clean))return "";
+    if(sport==="nhl" && competitionKey(m)==="nhl"){
+      const full=clean.replace(/^ny /,"new york ").replace(/^la /,"los angeles ").replace(/^saint louis /,"st louis ");
+      return nhlNames.get(full)||clean;
+    }
     return sport==="football"?(aliases.get(clean)||clean):clean;
   }
   const competitions={"eng.1":"premier league","eng.2":"championship","eng.3":"league one",
@@ -29,6 +46,7 @@
     "uefa.champions":"champions league","uefa.europa":"europa league",api_nba:"nba",api_nfl:"nfl"};
   function competitionKey(m){
     const name=(competitions[m.league]||m.tournament||m.league).toLowerCase().trim();
+    if(m.sport==="nhl" && /^(nhl|national hockey league)( - regular season)?$/.test(name))return "nhl";
     if(m.sport==="cricket"){
       if(/^(ipl|indian premier league)$/.test(name))return "ipl";
       if(/^(bbl|big bash league)$/.test(name))return "bbl";
@@ -38,6 +56,7 @@
       .replace(/^nba regular season$/,"nba").replace(/^mlb - .*/,"mlb");
   }
   function countryKey(m){
+    if(m.sport==="nhl" && competitionKey(m)==="nhl")return "North America";
     if(m.league.startsWith("eng."))return "England";
     if(m.league.startsWith("uefa."))return "Europe";
     return m.country;
@@ -48,7 +67,7 @@
     for(const source of sources)for(const raw of source.matches||[]){
       const m=raw.sport==="nhl"?{...raw,observed:source.updated,pp_running:raw.pp_running&&!source.stale}:raw;
       const item={m,source};
-      const home=teamKey(m.home,m.sport),away=teamKey(m.away,m.sport),start=dateOf(m.start);
+      const home=teamKey(m.home,m),away=teamKey(m.away,m),start=dateOf(m.start);
       const key=JSON.stringify([m.sport,home,away]);
       const candidates=index.get(key)||[];
       const compatible=preferences.merge!==false && home && away && start && home!==away ?
@@ -176,7 +195,7 @@
       this._goals=[];
       this._showGoal();
       this._title.textContent = this._config.title;
-      this._title.title="Sports Centre v1.3.1";
+      this._title.title="Sports Centre v1.3.2";
       this._signature = "";
       this._sync();
       this._startTimer();

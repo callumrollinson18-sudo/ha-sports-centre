@@ -310,5 +310,24 @@ with sync_playwright() as engine:
     page.evaluate("merged(5,1,false,false,false)")
     assert page.evaluate("card._matches.length===3")
     assert not errors, errors
+    page.evaluate("""() => {
+      const states={};
+      for(const [league,home,away,country] of [
+        ["nhl","Blues","Rangers",""],["api_hockey","St Louis Blues","NY Rangers","USA"],
+        ["pro_hockey","St. Louis Blues","New York Rangers","North America"]]){
+        const game={id:league,league,sport:"nhl",state:"live",status:league==="nhl"?"Intermission":"1st period",
+          start:"2026-12-27T00:00Z",country,tournament:"NHL",home:{name:home,score:0,short:"STL"},
+          away:{name:away,score:2,short:"NYR"}};
+        const matches=[game];
+        if(league==="pro_hockey")matches.push({...game,id:"ahl",tournament:"AHL"},
+          {...game,id:"later",start:"2026-12-28T00:00Z"});
+        states[league]={entity_id:league,last_updated:50,attributes:{sports_centre:true,
+          sport:"nhl",competition:league,competition_name:league,matches}};
+      }
+      card.hass={states};
+    }""")
+    assert page.evaluate("card._matches.length") == 3
+    assert page.evaluate("card._matches[0].leagues.length===3 && card._matches[0].status==='Intermission'")
+    assert not errors, errors
     browser.close()
     print("Card smoke checks passed")
